@@ -136,6 +136,12 @@ class DeviceResources
     // to the moment that frame changes. Still images take the GetBitmapFromFile path. Sizes
     // are in DIPs at 96 DPI, one DIP per image pixel, the same as GetBitmapFromFile.
     ID2D1Bitmap *GetImageFrame(const std::wstring &filePath, D2D1_SIZE_F *size = nullptr);
+    // Per-image clock: does not restart other images in the same scene.
+    ID2D1Bitmap *GetImageFrameAt(const std::wstring &filePath, AnimationClock::time_point epoch,
+                                D2D1_SIZE_F *size = nullptr);
+    // Hosts can schedule an update even when the current image is still.
+    void RequestAnimationDeadline(AnimationClock::time_point deadline);
+    AnimationClock::time_point GetFrameTime() const;
     // Drops every decoded image, still and animated, so files changed on disk are read again.
     void ClearImageCaches();
     // Off: images are drawn still, as GetBitmapFromFile decodes them (the APNG default image,
