@@ -80,7 +80,7 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
     {
         CandidateSkinOverlay::Item item;
         item.path = packageRoot + Widen(dec.image);
-        if (!dec.animationImages.empty())
+        if (InteractiveSkin::Enabled() && !dec.animationImages.empty())
         {
             item.animation.animationPaths.push_back(item.path);
             for (const auto &image : dec.animationImages)
@@ -91,10 +91,13 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
             item.animation.playlist->Configure(item.animation.animationPaths.size(), dec.animationRandom, dec.animationMinMs,
                                      dec.animationMaxMs);
         }
-        item.animation.triggerKeys = dec.triggerKeys;
-        if (!dec.triggerImage.empty())
-            item.animation.triggerPath = packageRoot + Widen(dec.triggerImage);
-        item.animation.triggerDurationMs = dec.triggerDurationMs;
+        if (InteractiveSkin::Enabled())
+        {
+            item.animation.triggerKeys = dec.triggerKeys;
+            if (!dec.triggerImage.empty())
+                item.animation.triggerPath = packageRoot + Widen(dec.triggerImage);
+            item.animation.triggerDurationMs = dec.triggerDurationMs;
+        }
         item.anchor = dec.anchor;
         item.offsetXDip = static_cast<float>(dec.offsetXDip);
         item.offsetYDip = static_cast<float>(dec.offsetYDip);
