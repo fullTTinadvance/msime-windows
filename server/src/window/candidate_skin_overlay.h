@@ -1,7 +1,9 @@
 #pragma once
 
 #include "msimeui/Layout.h"
+#include "window/decoration_playlist.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +21,8 @@ class CandidateSkinOverlay : public msimeui::Visual
     struct Item
     {
         std::wstring path;
+        std::vector<std::wstring> animationPaths;
+        std::optional<DecorationPlaylist> playlist;
         // top-left / top-right / bottom-left / bottom-right / left / right / top / bottom / center
         std::string anchor = "right";
         // 相对锚点的平移量，正数向右、向下。
