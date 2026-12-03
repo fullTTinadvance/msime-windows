@@ -1,4 +1,4 @@
-#include "window/decoration_key_events.h"
+#include "skin/interactive/decoration_key_events.h"
 #include "skin/candidate_skin_catalog.h"
 
 #include <toml++/toml.h>
