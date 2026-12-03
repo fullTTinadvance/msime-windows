@@ -26,7 +26,7 @@ inline void SetEnabled(bool enabled)
     {
         DecorationKeyEvents::Active().SetEnabled(enabled);
         if (!enabled)
-            Activity().Reset();
+            Activity().Configure(false);
     }
 }
 
@@ -39,7 +39,7 @@ inline void ConfigureKeys(const std::vector<unsigned> &keys)
 inline void ConfigureSpeed(bool active)
 {
     if constexpr (kCompiled)
-        Activity().Configure(active);
+        Activity().Configure(active && Enabled());
 }
 
 inline void ResetKeys()
