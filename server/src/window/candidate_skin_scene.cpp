@@ -947,7 +947,9 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
             for (const auto &dec : *layer)
             {
                 boundKeys.insert(boundKeys.end(), dec.triggerKeys.begin(), dec.triggerKeys.end());
-                usesSpeed = usesSpeed || !dec.speedRates.empty() || !dec.timeRules.empty();
+                usesSpeed = usesSpeed || !dec.speedRates.empty();
+                for (const auto &rule : dec.timeRules)
+                    usesSpeed = usesSpeed || rule.idleMs > 0;
                 for (const auto &interrupt : dec.speedInterrupts)
                     boundKeys.push_back(interrupt.key);
             }
