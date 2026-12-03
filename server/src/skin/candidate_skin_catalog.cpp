@@ -1687,7 +1687,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 }
                 if (decorationsArr->size() > kMaxFreeDecorations)
                 {
-                    SetError(error, "candidate_window.decorations 最多 32 层");
+                    SetError(error, "candidate_window.decorations 最多 48 层");
                     return std::nullopt;
                 }
                 for (const auto &decNode : *decorationsArr)
@@ -1780,42 +1780,42 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         }
                         else
                         {
-                        dec.animationRandom = mode == "random";
-                        const auto *images = (*animation)["images"].as_array();
-                        if (!images || images->empty() || images->size() > 31)
-                        {
-                            SetError(error, "decorations.animation.images must contain 1–31 alternative images");
-                            return std::nullopt;
-                        }
-                        for (const auto &node : *images)
-                        {
-                            const auto *value = node.as_string();
-                            if (!value || value->get().size() > 256 || !IsSafeRelativeResource(value->get()) ||
-                                !IsAnimatableImagePath(value->get()) || value->get() == dec.image ||
-                                std::find(dec.animationImages.begin(), dec.animationImages.end(), value->get()) !=
-                                    dec.animationImages.end())
+                            dec.animationRandom = mode == "random";
+                            const auto *images = (*animation)["images"].as_array();
+                            if (!images || images->empty() || images->size() > 31)
                             {
-                                SetError(error, "decorations.animation.images contains an invalid or duplicate image");
+                                SetError(error, "decorations.animation.images must contain 1–31 alternative images");
                                 return std::nullopt;
                             }
-                            dec.animationImages.push_back(value->get());
-                        }
-                        const auto *interval = (*animation)["interval_ms"].as_array();
-                        if (!interval || interval->size() != 2 || !(*interval)[0].is_integer() ||
-                            !(*interval)[1].is_integer())
-                        {
-                            SetError(error, "decorations.animation.interval_ms must be [min, max] in milliseconds");
-                            return std::nullopt;
-                        }
-                        const auto minMs = (*interval)[0].as_integer()->get();
-                        const auto maxMs = (*interval)[1].as_integer()->get();
-                        if (minMs < 100 || maxMs < minMs || maxMs > 3600000)
-                        {
-                            SetError(error, "decorations.animation.interval_ms must satisfy 100 <= min <= max <= 3600000");
-                            return std::nullopt;
-                        }
-                        dec.animationMinMs = static_cast<int>(minMs);
-                        dec.animationMaxMs = static_cast<int>(maxMs);
+                            for (const auto &node : *images)
+                            {
+                                const auto *value = node.as_string();
+                                if (!value || value->get().size() > 256 || !IsSafeRelativeResource(value->get()) ||
+                                    !IsAnimatableImagePath(value->get()) || value->get() == dec.image ||
+                                    std::find(dec.animationImages.begin(), dec.animationImages.end(), value->get()) !=
+                                        dec.animationImages.end())
+                                {
+                                    SetError(error, "decorations.animation.images contains an invalid or duplicate image");
+                                    return std::nullopt;
+                                }
+                                dec.animationImages.push_back(value->get());
+                            }
+                            const auto *interval = (*animation)["interval_ms"].as_array();
+                            if (!interval || interval->size() != 2 || !(*interval)[0].is_integer() ||
+                                !(*interval)[1].is_integer())
+                            {
+                                SetError(error, "decorations.animation.interval_ms must be [min, max] in milliseconds");
+                                return std::nullopt;
+                            }
+                            const auto minMs = (*interval)[0].as_integer()->get();
+                            const auto maxMs = (*interval)[1].as_integer()->get();
+                            if (minMs < 100 || maxMs < minMs || maxMs > 3600000)
+                            {
+                                SetError(error, "decorations.animation.interval_ms must satisfy 100 <= min <= max <= 3600000");
+                                return std::nullopt;
+                            }
+                            dec.animationMinMs = static_cast<int>(minMs);
+                            dec.animationMaxMs = static_cast<int>(maxMs);
                         }
                     }
                     package.freeDecorations.push_back(dec);
