@@ -2,6 +2,7 @@
 
 #include "skin/interactive/decoration_key_events.h"
 #include "skin/interactive/decoration_playlist.h"
+#include "skin/interactive/typing_speed.h"
 
 #include <optional>
 #include <string>
@@ -22,7 +23,11 @@ inline bool Enabled() noexcept
 inline void SetEnabled(bool enabled)
 {
     if constexpr (kCompiled)
+    {
         DecorationKeyEvents::Active().SetEnabled(enabled);
+        if (!enabled)
+            Activity().Reset();
+    }
 }
 
 inline void ConfigureKeys(const std::vector<unsigned> &keys)
@@ -31,16 +36,30 @@ inline void ConfigureKeys(const std::vector<unsigned> &keys)
         DecorationKeyEvents::Active().Configure(keys);
 }
 
+inline void ConfigureSpeed(bool active)
+{
+    if constexpr (kCompiled)
+        Activity().Configure(active);
+}
+
 inline void ResetKeys()
 {
     if (Enabled())
+    {
         DecorationKeyEvents::Active().Reset();
+        Activity().Reset();
+    }
 }
 
 inline void NoteKey(unsigned key)
 {
     if (Enabled())
-        DecorationKeyEvents::Active().Note(key, Clock::now());
+    {
+        const auto now = Clock::now();
+        DecorationKeyEvents::Active().Note(key, now);
+        if (IsTypingKey(key))
+            Activity().Note(now);
+    }
 }
 
 // No rendering, IPC or configuration dependencies. The host consumes this
@@ -52,6 +71,8 @@ struct DecorationAnimation
         const std::wstring *path = nullptr;
         Clock::time_point epoch{};
         Clock::time_point deadline{};
+        std::optional<double> elapsedMs;
+        double rate = 1.0;
     };
 
     std::vector<std::wstring> animationPaths;
@@ -59,11 +80,32 @@ struct DecorationAnimation
     std::vector<unsigned> triggerKeys;
     std::wstring triggerPath;
     int triggerDurationMs = 0;
+    int speedWindowMs = 4000;
+    int speedIdleMs = 5000;
+    std::vector<unsigned> speedThresholds;
+    std::vector<double> speedRates;
+    std::vector<std::wstring> speedPaths;
+    PlaybackPhase phase;
+    std::optional<std::size_t> lastSpeedImage;
 
     std::optional<Frame> Resolve(Clock::time_point now, bool animationsEnabled)
     {
         if (!animationsEnabled || !Enabled())
+        {
+            phase.Reset();
+            lastSpeedImage.reset();
             return std::nullopt;
+        }
+        if (!speedRates.empty() && !speedPaths.empty())
+        {
+            const auto level = SpeedLevel(Activity().Count(now, speedWindowMs, speedIdleMs), speedThresholds);
+            const auto image = speedPaths.size() == 1 ? 0 : level;
+            const double rate = speedRates[level];
+            const bool changed = lastSpeedImage && *lastSpeedImage != image;
+            const double elapsed = phase.Update(now, rate, changed);
+            lastSpeedImage = image;
+            return Frame{&speedPaths[image], now, now + std::chrono::milliseconds(50), elapsed, rate};
+        }
         if (!triggerKeys.empty())
         {
             Frame frame;
