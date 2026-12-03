@@ -349,3 +349,21 @@ TEST_CASE(decoration_key_state_is_scoped_independent_and_retriggerable)
     state.Note(65, later);
     REQUIRE(!state.Latest({65}));
 }
+
+
+TEST_CASE(candidate_skin_catalog_rejects_invalid_keypress_decoration)
+{
+    const std::string head = R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "keypress"
+)";
+    REQUIRE(LoadFails(L"key-invalid", head + "keys = [\"UNKNOWN\"]\ntrigger_image = \"assets/other.png\"\nduration_ms = 500\n"));
+    REQUIRE(LoadFails(L"key-duplicate", head + "keys = [\"A\", \"A\"]\ntrigger_image = \"assets/other.png\"\nduration_ms = 500\n"));
+    REQUIRE(LoadFails(L"key-duration", head + "keys = [\"A\"]\ntrigger_image = \"assets/other.png\"\nduration_ms = 0\n"));
+    REQUIRE(LoadFails(L"key-path", head + "keys = [\"A\"]\ntrigger_image = \"../other.png\"\nduration_ms = 500\n"));
+    REQUIRE(LoadFails(L"key-missing", head + "keys = [\"A\"]\ntrigger_image = \"assets/missing.png\"\nduration_ms = 500\n"));
+}
