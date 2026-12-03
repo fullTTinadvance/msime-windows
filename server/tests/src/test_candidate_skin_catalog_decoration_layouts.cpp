@@ -258,3 +258,44 @@ TEST_CASE(candidate_skin_catalog_reads_shared_min_width_em)
     REQUIRE(LoadFails(L"shared-min-width-bad", "min_width_dip = \"wide\"\n"));
     REQUIRE(LoadFails(L"shared-min-width-negative", "min_width_dip = -1\n"));
 }
+
+TEST_CASE(candidate_skin_catalog_reads_decoration_playlist)
+{
+    const auto root = WriteSkin(L"playlist", R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "random"
+interval_ms = [3000, 10000]
+images = ["assets/other.png"]
+)");
+    std::string error;
+    const auto package = CandidateSkinCatalog::Load(root, "art", &error);
+    REQUIRE(error.empty());
+    REQUIRE(package.has_value());
+    REQUIRE_EQ(package->freeDecorations.size(), static_cast<size_t>(1));
+    const auto &dec = package->freeDecorations[0];
+    REQUIRE(dec.animationRandom);
+    REQUIRE_EQ(dec.animationImages, std::vector<std::string>({"assets/other.png"}));
+    REQUIRE_EQ(dec.animationMinMs, 3000);
+    REQUIRE_EQ(dec.animationMaxMs, 10000);
+    RemoveSkin(root);
+}
+
+TEST_CASE(candidate_skin_catalog_rejects_invalid_decoration_playlist)
+{
+    const std::string head = R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+)";
+    REQUIRE(LoadFails(L"playlist-mode", head + "interval_ms = [100, 100]\nimages = [\"assets/other.png\"]\n"));
+    REQUIRE(LoadFails(L"playlist-range", head + "mode = \"random\"\ninterval_ms = [1000, 100]\nimages = [\"assets/other.png\"]\n"));
+    REQUIRE(LoadFails(L"playlist-path", head + "mode = \"random\"\ninterval_ms = [100, 100]\nimages = [\"../other.png\"]\n"));
+    REQUIRE(LoadFails(L"playlist-missing", head + "mode = \"sequential\"\ninterval_ms = [100, 100]\nimages = [\"assets/missing.png\"]\n"));
+    REQUIRE(LoadFails(L"playlist-repeat", head + "mode = \"random\"\ninterval_ms = [100, 100]\nimages = [\"assets/dec.png\"]\n"));
+}
