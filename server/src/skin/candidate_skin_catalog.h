@@ -235,6 +235,11 @@ struct FreeDecoration
     std::vector<unsigned> triggerKeys;
     std::string triggerImage;
     int triggerDurationMs = 0;
+    int speedWindowMs = 4000;
+    int speedIdleMs = 5000;
+    std::vector<unsigned> speedThresholds;
+    std::vector<double> speedRates;
+    std::vector<std::string> speedImages;
     int animationMinMs = 3000;
     int animationMaxMs = 3000;
     // 锚定基准：top-left, top-right, bottom-left, bottom-right, left, right, top, bottom, center
