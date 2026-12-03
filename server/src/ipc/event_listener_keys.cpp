@@ -25,6 +25,7 @@
 #include "utils/common_utils.h"
 #include "global/globals.h"
 #include "window/caret_state_indicator_policy.h"
+#include "window/decoration_key_events.h"
 #include "utils/dr_dict_lookup_policy.h"
 #include "utils/ime_utils.h"
 #include "config/ime_config.h"
@@ -1285,6 +1286,12 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
                                           : FanyImeTemporaryJapanese::Policy{0};
 
     const bool sensitive_field = (Global::ModifiersDown & FanyImePipeFlags::SensitiveField) != 0;
+    // Feed only keys already accepted by the IME; exclude sensitive fields and shortcuts.
+    if (sensitive_field || (Global::ModifiersDown & 0x80000000u))
+        DecorationKeyEvents::Active().Reset();
+    else if (namedpipeData.event_type == FanyImePipeEventType::KeyEvent &&
+             !(Global::ModifiersDown & 0x06u))
+        DecorationKeyEvents::Active().Note(Global::Keycode, DecorationKeyEvents::Clock::now());
     Global::ModifiersDown &= ~FanyImePipeFlags::SensitiveField;
     NoteAiContextKeySource(client_id, activation_epoch, sensitive_field);
     // 横排候选的左右键：TSF 只在这项生效、且协商过 CompositionRestore 时打这个标记，并且一定会读这次的回复。
