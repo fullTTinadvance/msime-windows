@@ -1,3 +1,4 @@
+#include "window/decoration_key_events.h"
 #include "skin/candidate_skin_catalog.h"
 
 #include <toml++/toml.h>
@@ -1746,11 +1747,39 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         const auto *animation = animationNode->as_table();
                         std::string mode;
                         if (!animation || !animation->contains("mode") ||
-                            !ReadEnum(*animation, "mode", {"random", "sequential"}, mode))
+                            !ReadEnum(*animation, "mode", {"random", "sequential", "keypress"}, mode))
                         {
-                            SetError(error, "decorations.animation.mode must be random or sequential");
+                            SetError(error, "decorations.animation.mode must be random, sequential or keypress");
                             return std::nullopt;
                         }
+                        if (mode == "keypress")
+                        {
+                            const auto *keys = (*animation)["keys"].as_array();
+                            const auto *duration = (*animation)["duration_ms"].as_integer();
+                            if (!keys || keys->empty() || keys->size() > 39 || !duration ||
+                                duration->get() < 50 || duration->get() > 10000 ||
+                                !ReadString(*animation, "trigger_image", dec.triggerImage, 256, true) ||
+                                !IsSafeRelativeResource(dec.triggerImage) ||
+                                !IsAnimatableImagePath(dec.triggerImage))
+                            {
+                                SetError(error, "invalid decoration keypress configuration");
+                                return std::nullopt;
+                            }
+                            for (const auto &node : *keys)
+                            {
+                                const auto *value = node.as_string();
+                                const unsigned key = value ? DecorationKeyEvents::ParseKey(value->get()) : 0;
+                                if (!key || std::find(dec.triggerKeys.begin(), dec.triggerKeys.end(), key) != dec.triggerKeys.end())
+                                {
+                                    SetError(error, "invalid or duplicate decoration key binding");
+                                    return std::nullopt;
+                                }
+                                dec.triggerKeys.push_back(key);
+                            }
+                            dec.triggerDurationMs = static_cast<int>(duration->get());
+                        }
+                        else
+                        {
                         dec.animationRandom = mode == "random";
                         const auto *images = (*animation)["images"].as_array();
                         if (!images || images->empty() || images->size() > 31)
@@ -1787,6 +1816,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         }
                         dec.animationMinMs = static_cast<int>(minMs);
                         dec.animationMaxMs = static_cast<int>(maxMs);
+                        }
                     }
                     package.freeDecorations.push_back(dec);
                 }
@@ -1851,6 +1881,12 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 !std::filesystem::is_regular_file(directory / std::filesystem::u8path(dec.image), ec))
             {
                 SetError(error, "找不到 candidate_window.decorations.image 文件");
+                return std::nullopt;
+            }
+            if (!dec.triggerImage.empty() &&
+                !std::filesystem::is_regular_file(directory / std::filesystem::u8path(dec.triggerImage), ec))
+            {
+                SetError(error, "missing decoration trigger_image");
                 return std::nullopt;
             }
             for (const auto &image : dec.animationImages)
