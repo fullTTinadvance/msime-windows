@@ -1287,10 +1287,10 @@ void HandleImeKey(uint64_t client_id, uint64_t activation_epoch, uint64_t reques
 
     const bool sensitive_field = (Global::ModifiersDown & FanyImePipeFlags::SensitiveField) != 0;
     // Feed only keys already accepted by the IME; exclude sensitive fields and shortcuts.
-    if (sensitive_field || (Global::ModifiersDown & 0x80000000u))
+    if (sensitive_field || (Global::ModifiersDown & FanyImeIpc::kModifierUiLess))
         DecorationKeyEvents::Active().Reset();
     else if (namedpipeData.event_type == FanyImePipeEventType::KeyEvent &&
-             !(Global::ModifiersDown & 0x06u))
+             !(Global::ModifiersDown & (FanyImeIpc::kModifierControl | FanyImeIpc::kModifierAlt)))
         DecorationKeyEvents::Active().Note(Global::Keycode, DecorationKeyEvents::Clock::now());
     Global::ModifiersDown &= ~FanyImePipeFlags::SensitiveField;
     NoteAiContextKeySource(client_id, activation_epoch, sensitive_field);
