@@ -306,6 +306,7 @@ candidate_window_fixed_width_ratio = 0.25
 candidate_window_fixed_height = false
 # 候选窗口与悬浮工具栏皮肤，可选："fluent", "wechat", "wechat_scroll", "graphite", "willow_green", "autumn_osmanthus", "microsoft"，或外部皮肤的 id
 candidate_skin = "fluent"
+interactive_skins = true
 # 候选窗口顶部预编辑，可选："pinyin", "empty"
 #   pinyin -> 显示分词预编辑（与候选框当前行为一致）
 #   empty  -> 隐藏顶部预编辑行
