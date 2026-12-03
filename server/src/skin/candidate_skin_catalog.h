@@ -224,7 +224,7 @@ inline constexpr int kDecorationFrontZIndex = 1;
 inline constexpr int kDecorationZIndexLimit = 1000;
 inline constexpr double kDecorationOffsetLimitDip = 2000.0;
 // 挂件层数上限，挡住把几百张大图塞进一个皮肤的清单。
-inline constexpr size_t kMaxFreeDecorations = 32;
+inline constexpr size_t kMaxFreeDecorations = 48;
 
 struct FreeDecoration
 {
