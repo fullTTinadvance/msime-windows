@@ -586,3 +586,100 @@ TEST_CASE(typing_speed_runtime_preserves_phase_and_resumes_after_interrupt)
         REQUIRE(!decoration.Resolve(t, true));
     }
 }
+
+
+TEST_CASE(candidate_skin_catalog_reads_schedule_and_timed_override)
+{
+    const auto root = WriteSkin(L"schedule", R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "schedule"
+time_rules = [
+    { start_minute = 1260, end_minute = 480, image = "assets/other.png" },
+    { start_minute = 1080, end_minute = 1140, idle_ms = 30000, image = "assets/other.png" },
+]
+)");
+    std::string error;
+    const auto package = CandidateSkinCatalog::Load(root, "art", &error);
+    REQUIRE(error.empty());
+    REQUIRE(package.has_value());
+    const auto &rules = package->freeDecorations.at(0).timeRules;
+    REQUIRE_EQ(rules.size(), static_cast<std::size_t>(2));
+    REQUIRE_EQ(rules[0].startMinute, 1260);
+    REQUIRE_EQ(rules[0].endMinute, 480);
+    REQUIRE_EQ(rules[1].idleMs, 30000);
+    RemoveSkin(root);
+}
+
+TEST_CASE(candidate_skin_catalog_rejects_invalid_schedule)
+{
+    const std::string head = R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "schedule"
+)";
+    REQUIRE(LoadFails(L"schedule-empty", head));
+    REQUIRE(LoadFails(L"schedule-start", head + "time_rules = [{start_minute=1440, end_minute=60, image=\"assets/other.png\"}]\n"));
+    REQUIRE(LoadFails(L"schedule-equal", head + "time_rules = [{start_minute=60, end_minute=60, image=\"assets/other.png\"}]\n"));
+    REQUIRE(LoadFails(L"schedule-idle", head + "time_rules = [{start_minute=0, end_minute=1440, idle_ms=-1, image=\"assets/other.png\"}]\n"));
+    REQUIRE(LoadFails(L"schedule-path", head + "time_rules = [{start_minute=0, end_minute=1440, image=\"../other.png\"}]\n"));
+    REQUIRE(LoadFails(L"schedule-missing", head + "time_rules = [{start_minute=0, end_minute=1440, image=\"assets/missing.png\"}]\n"));
+}
+
+TEST_CASE(schedule_handles_midnight_and_idle_boundaries)
+{
+    using namespace InteractiveSkin;
+    using namespace std::chrono_literals;
+    REQUIRE(InDailyWindow(1260, 1260, 480));
+    REQUIRE(InDailyWindow(0, 1260, 480));
+    REQUIRE(!InDailyWindow(480, 1260, 480));
+    REQUIRE(!InDailyWindow(1140, 1080, 1140));
+    REQUIRE(InDailyWindow(1439, 0, 1440));
+    REQUIRE(!MatchesTimeRule(1080, 1080, 1140, 29999, 30000));
+    REQUIRE(MatchesTimeRule(1080, 1080, 1140, 30000, 30000));
+    TypingActivity activity;
+    const auto t = SpeedClock::time_point{} + 100s;
+    activity.Configure(true);
+    REQUIRE_EQ(activity.IdleMilliseconds(t), 0LL);
+    REQUIRE_EQ(activity.IdleMilliseconds(t + 30s), 30000LL);
+    activity.Note(t + 31s);
+    REQUIRE_EQ(activity.IdleMilliseconds(t + 31s), 0LL);
+    REQUIRE_EQ(activity.IdleMilliseconds(t + 61s), 30000LL);
+    activity.Reset();
+    REQUIRE_EQ(activity.IdleMilliseconds(t + 70s), 0LL);
+    activity.Configure(false);
+    REQUIRE_EQ(activity.IdleMilliseconds(t + 100s), 0LL);
+}
+
+TEST_CASE(schedule_runtime_uses_first_match_and_restarts_on_rule_change)
+{
+    using namespace InteractiveSkin;
+    using namespace std::chrono_literals;
+    struct Restore { ~Restore() { ConfigureSpeed(false); SetEnabled(true); } } restore;
+    SetEnabled(true);
+    ConfigureSpeed(true);
+    Activity().Reset();
+    DecorationAnimation dec;
+    dec.timeRules = {{1080, 1140, 30000, L"offwork"}, {0, 1440, 0, L"daily"}};
+    const auto t = Clock::time_point{} + 100s;
+    if constexpr (kCompiled)
+    {
+        REQUIRE_EQ(*dec.ResolveTime(t, 1080)->path, std::wstring(L"daily"));
+        auto reminder = dec.ResolveTime(t + 30s, 1080);
+        REQUIRE_EQ(*reminder->path, std::wstring(L"offwork"));
+        REQUIRE_EQ(reminder->epoch, t + 30s);
+        REQUIRE_EQ(dec.ResolveTime(t + 31s, 1080)->epoch, t + 30s);
+        Activity().Note(t + 32s);
+        REQUIRE_EQ(*dec.ResolveTime(t + 32s, 1080)->path, std::wstring(L"daily"));
+        REQUIRE_EQ(*dec.ResolveTime(t + 62s, 1080)->path, std::wstring(L"offwork"));
+        REQUIRE_EQ(*dec.ResolveTime(t + 63s, 1140)->path, std::wstring(L"daily"));
+        SetEnabled(false);
+        REQUIRE(!dec.Resolve(t + 64s, true));
+    }
+}
