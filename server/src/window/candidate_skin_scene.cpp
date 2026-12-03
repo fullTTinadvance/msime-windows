@@ -80,6 +80,17 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
     {
         CandidateSkinOverlay::Item item;
         item.path = packageRoot + Widen(dec.image);
+        if (!dec.animationImages.empty())
+        {
+            item.animationPaths.push_back(item.path);
+            for (const auto &image : dec.animationImages)
+            {
+                item.animationPaths.push_back(packageRoot + Widen(image));
+            }
+            item.playlist.emplace();
+            item.playlist->Configure(item.animationPaths.size(), dec.animationRandom, dec.animationMinMs,
+                                     dec.animationMaxMs);
+        }
         item.anchor = dec.anchor;
         item.offsetXDip = static_cast<float>(dec.offsetXDip);
         item.offsetYDip = static_cast<float>(dec.offsetYDip);
