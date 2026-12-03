@@ -93,6 +93,8 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
         }
         if (InteractiveSkin::Enabled())
         {
+            for (const auto &rule : dec.timeRules)
+                item.animation.timeRules.push_back({rule.startMinute, rule.endMinute, rule.idleMs, packageRoot + Widen(rule.image)});
             item.animation.speedWindowMs = dec.speedWindowMs;
             item.animation.speedIdleMs = dec.speedIdleMs;
             item.animation.speedThresholds = dec.speedThresholds;
@@ -945,7 +947,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
             for (const auto &dec : *layer)
             {
                 boundKeys.insert(boundKeys.end(), dec.triggerKeys.begin(), dec.triggerKeys.end());
-                usesSpeed = usesSpeed || !dec.speedRates.empty();
+                usesSpeed = usesSpeed || !dec.speedRates.empty() || !dec.timeRules.empty();
                 for (const auto &interrupt : dec.speedInterrupts)
                     boundKeys.push_back(interrupt.key);
             }
