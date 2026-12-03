@@ -43,7 +43,21 @@ void CandidateSkinOverlay::Render(msimeui::DeviceResources &deviceResources)
         // 动图按动画时钟取当前帧，并把下一次换帧时间报给宿主。
         D2D1_SIZE_F sourceSize = {};
         ID2D1Bitmap *bitmap = nullptr;
-        if (item.playlist && deviceResources.AreAnimationsEnabled())
+        if (!item.triggerKeys.empty() && deviceResources.AreAnimationsEnabled())
+        {
+            const auto now = deviceResources.GetFrameTime();
+            const auto start = DecorationKeyEvents::Active().Latest(item.triggerKeys);
+            if (DecorationKeyEvents::Playing(start, now, item.triggerDurationMs))
+            {
+                bitmap = deviceResources.GetImageFrameAt(item.triggerPath, *start, &sourceSize);
+                deviceResources.RequestAnimationDeadline(*start + std::chrono::milliseconds(item.triggerDurationMs));
+            }
+            if (!bitmap)
+                bitmap = deviceResources.GetImageFrame(item.path, &sourceSize);
+            // A still idle image must also be able to react to the next key.
+            deviceResources.RequestAnimationDeadline(now + std::chrono::milliseconds(50));
+        }
+        else if (item.playlist && deviceResources.AreAnimationsEnabled())
         {
             const auto &sample = item.playlist->Update(deviceResources.GetFrameTime());
             bitmap = deviceResources.GetImageFrameAt(item.animationPaths[sample.index], sample.epoch, &sourceSize);
