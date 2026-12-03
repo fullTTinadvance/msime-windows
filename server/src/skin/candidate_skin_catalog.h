@@ -229,6 +229,11 @@ inline constexpr size_t kMaxFreeDecorations = 32;
 struct FreeDecoration
 {
     std::string image;
+    // Optional native decoration playlist. Existing V2 skins retain their shared-clock behavior.
+    std::vector<std::string> animationImages;
+    bool animationRandom = false;
+    int animationMinMs = 3000;
+    int animationMaxMs = 3000;
     // 锚定基准：top-left, top-right, bottom-left, bottom-right, left, right, top, bottom, center
     std::string anchor = "right";
     double offsetXDip = 0.0;
