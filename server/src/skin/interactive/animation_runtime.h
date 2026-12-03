@@ -101,17 +101,13 @@ struct DecorationAnimation
         std::wstring path;
     };
     std::vector<TimeRule> timeRules;
-    std::optional<Clock::time_point> firstVisible;
     std::optional<std::size_t> lastRule;
     Clock::time_point ruleEpoch{};
     std::optional<Frame> ResolveTime(Clock::time_point now, int minute)
     {
         if (timeRules.empty())
             return std::nullopt;
-        if (!firstVisible)
-            firstVisible = now;
-        const auto last = Activity().LastInput().value_or(*firstVisible);
-        const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
+        const auto idle = Activity().IdleMilliseconds(now);
         const auto deadline = now + std::chrono::milliseconds(250);
         for (std::size_t i = 0; i < timeRules.size(); ++i)
         {
@@ -136,7 +132,6 @@ struct DecorationAnimation
         {
             phase.Reset();
             lastSpeedImage.reset();
-            firstVisible.reset();
             lastRule.reset();
             return std::nullopt;
         }
