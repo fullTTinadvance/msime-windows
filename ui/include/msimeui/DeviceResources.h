@@ -139,6 +139,9 @@ class DeviceResources
     // Per-image clock: does not restart other images in the same scene.
     ID2D1Bitmap *GetImageFrameAt(const std::wstring &filePath, AnimationClock::time_point epoch,
                                 D2D1_SIZE_F *size = nullptr);
+    // Sample an independently integrated playback clock and schedule its next real-time frame.
+    ID2D1Bitmap *GetImageFrameScaled(const std::wstring &filePath, double elapsedMs, double rate,
+                                     D2D1_SIZE_F *size = nullptr);
     // Hosts can schedule an update even when the current image is still.
     void RequestAnimationDeadline(AnimationClock::time_point deadline);
     AnimationClock::time_point GetFrameTime() const;
