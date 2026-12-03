@@ -822,6 +822,8 @@ bool GetConfiguredAutoDownloadUpdate();
 bool SetConfiguredAutoDownloadUpdate(bool enabled);
 // "fluent" | "wechat" | "wechat_scroll" | "graphite" | "willow_green" | "autumn_osmanthus" | "microsoft"
 // — candidate-window and floating-toolbar skin.
+bool GetConfiguredInteractiveSkinsEnabled();
+bool SetConfiguredInteractiveSkinsEnabled(bool enabled);
 const std::string &GetConfiguredCandidateSkin();
 bool SetConfiguredCandidateSkin(const std::string &skin);
 const std::string &GetConfiguredCandidateWindowPreeditStyle();
