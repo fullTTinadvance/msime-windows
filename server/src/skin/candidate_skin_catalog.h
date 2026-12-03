@@ -247,6 +247,14 @@ struct FreeDecoration
         int durationMs = 0;
     };
     std::vector<SpeedInterrupt> speedInterrupts;
+    struct TimeRule
+    {
+        int startMinute = 0;
+        int endMinute = 0;
+        int idleMs = 0;
+        std::string image;
+    };
+    std::vector<TimeRule> timeRules;
     int animationMinMs = 3000;
     int animationMaxMs = 3000;
     // 锚定基准：top-left, top-right, bottom-left, bottom-right, left, right, top, bottom, center
