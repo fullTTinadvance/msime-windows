@@ -1,7 +1,7 @@
 #include "tests/includes/test_framework.h"
 
 #include "skin/candidate_skin_catalog.h"
-#include "window/decoration_key_events.h"
+#include "skin/interactive/animation_runtime.h"
 
 #include <windows.h>
 
@@ -366,4 +366,68 @@ mode = "keypress"
     REQUIRE(LoadFails(L"key-duration", head + "keys = [\"A\"]\ntrigger_image = \"assets/other.png\"\nduration_ms = 0\n"));
     REQUIRE(LoadFails(L"key-path", head + "keys = [\"A\"]\ntrigger_image = \"../other.png\"\nduration_ms = 500\n"));
     REQUIRE(LoadFails(L"key-missing", head + "keys = [\"A\"]\ntrigger_image = \"assets/missing.png\"\nduration_ms = 500\n"));
+}
+
+
+TEST_CASE(interactive_skin_module_toggle_preserves_idle_and_clears_key_state)
+{
+    using namespace std::chrono_literals;
+    using namespace InteractiveSkin;
+    DecorationAnimation trigger;
+    trigger.triggerKeys = {65};
+    trigger.triggerPath = L"jump";
+    trigger.triggerDurationMs = 500;
+    DecorationAnimation playlist;
+    playlist.animationPaths = {L"idle", L"other"};
+    playlist.playlist.emplace(123);
+    playlist.playlist->Configure(2, true, 100, 100);
+    // Restore process-local state even if a test assertion fails.
+    struct Restore
+    {
+        ~Restore()
+        {
+            SetEnabled(true);
+            ConfigureKeys({});
+        }
+    } restore;
+    SetEnabled(true);
+    ConfigureKeys({65});
+    const auto start = Clock::now();
+    if constexpr (kCompiled)
+    {
+        REQUIRE(Enabled());
+        const auto idle = trigger.Resolve(start, true);
+        REQUIRE(idle.has_value());
+        REQUIRE(!idle->path);
+        REQUIRE_EQ(idle->deadline, start + 50ms);
+        NoteKey(65);
+        const auto now = Clock::now();
+        const auto jump = trigger.Resolve(now, true);
+        REQUIRE(jump.has_value());
+        REQUIRE(jump->path);
+        REQUIRE_EQ(*jump->path, std::wstring(L"jump"));
+        REQUIRE(!trigger.Resolve(now + 500ms, true)->path);
+        REQUIRE(!trigger.Resolve(now, false));
+        REQUIRE_EQ(*playlist.Resolve(now, true)->path, std::wstring(L"idle"));
+        REQUIRE_EQ(*playlist.Resolve(now + 100ms, true)->path, std::wstring(L"other"));
+        SetEnabled(false);
+        NoteKey(65);
+        REQUIRE(!Enabled());
+        REQUIRE(!trigger.Resolve(now, true));
+        REQUIRE(!playlist.Resolve(now, true));
+        REQUIRE(!DecorationKeyEvents::Active().Latest({65}));
+        SetEnabled(true);
+        REQUIRE(!trigger.Resolve(Clock::now(), true)->path);
+        NoteKey(65);
+        REQUIRE(trigger.Resolve(Clock::now(), true)->path);
+        ResetKeys();
+        REQUIRE(!trigger.Resolve(Clock::now(), true)->path);
+    }
+    else
+    {
+        REQUIRE(!Enabled());
+        NoteKey(65);
+        REQUIRE(!trigger.Resolve(start, true));
+        REQUIRE(!playlist.Resolve(start, true));
+    }
 }
