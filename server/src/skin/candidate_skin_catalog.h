@@ -240,6 +240,13 @@ struct FreeDecoration
     std::vector<unsigned> speedThresholds;
     std::vector<double> speedRates;
     std::vector<std::string> speedImages;
+    struct SpeedInterrupt
+    {
+        unsigned key = 0;
+        std::string image;
+        int durationMs = 0;
+    };
+    std::vector<SpeedInterrupt> speedInterrupts;
     int animationMinMs = 3000;
     int animationMaxMs = 3000;
     // 锚定基准：top-left, top-right, bottom-left, bottom-right, left, right, top, bottom, center
