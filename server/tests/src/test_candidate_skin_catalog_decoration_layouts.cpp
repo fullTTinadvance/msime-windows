@@ -1,6 +1,7 @@
 #include "tests/includes/test_framework.h"
 
 #include "skin/candidate_skin_catalog.h"
+#include "window/decoration_key_events.h"
 
 #include <windows.h>
 
@@ -298,4 +299,53 @@ height_dip = 10
     REQUIRE(LoadFails(L"playlist-path", head + "mode = \"random\"\ninterval_ms = [100, 100]\nimages = [\"../other.png\"]\n"));
     REQUIRE(LoadFails(L"playlist-missing", head + "mode = \"sequential\"\ninterval_ms = [100, 100]\nimages = [\"assets/missing.png\"]\n"));
     REQUIRE(LoadFails(L"playlist-repeat", head + "mode = \"random\"\ninterval_ms = [100, 100]\nimages = [\"assets/dec.png\"]\n"));
+}
+
+
+TEST_CASE(candidate_skin_catalog_reads_keypress_decoration)
+{
+    const auto root = WriteSkin(L"keypress", R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "keypress"
+keys = ["A", "ENTER"]
+trigger_image = "assets/other.png"
+duration_ms = 600
+)");
+    std::string error;
+    const auto package = CandidateSkinCatalog::Load(root, "art", &error);
+    REQUIRE(error.empty());
+    REQUIRE(package.has_value());
+    const auto &dec = package->freeDecorations.at(0);
+    REQUIRE_EQ(dec.triggerKeys, std::vector<unsigned>({65, 13}));
+    REQUIRE_EQ(dec.triggerDurationMs, 600);
+    REQUIRE_EQ(dec.triggerImage, std::string("assets/other.png"));
+    RemoveSkin(root);
+}
+
+TEST_CASE(decoration_key_state_is_scoped_independent_and_retriggerable)
+{
+    using namespace DecorationKeyEvents;
+    State state;
+    const auto t = Clock::now();
+    const auto later = t + std::chrono::milliseconds(200);
+    state.Configure({65, 66});
+    state.Note(67, t);
+    REQUIRE(!state.Latest({67}));
+    state.Note(65, t);
+    REQUIRE(Playing(state.Latest({65}), later, 300));
+    REQUIRE(!state.Latest({66}));
+    state.Note(66, later);
+    state.Note(65, later);
+    REQUIRE(Playing(state.Latest({65}), t + std::chrono::milliseconds(400), 300));
+    REQUIRE(Playing(state.Latest({66}), t + std::chrono::milliseconds(400), 300));
+    REQUIRE(!Playing(state.Latest({65}), t + std::chrono::milliseconds(500), 300));
+    state.Reset();
+    REQUIRE(!state.Latest({65}));
+    state.Configure({66});
+    state.Note(65, later);
+    REQUIRE(!state.Latest({65}));
 }
