@@ -506,3 +506,83 @@ TEST_CASE(typing_speed_counts_and_playback_phase)
     REQUIRE_EQ(phase.Update(start + 300ms, 1.0), 450.0);
     REQUIRE_EQ(phase.Update(start + 300ms, 1.0, true), 0.0);
 }
+
+
+TEST_CASE(candidate_skin_catalog_reads_typing_speed_images_and_interrupts)
+{
+    const auto root = WriteSkin(L"speed-interrupts", R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "typing_speed"
+window_ms = 4000
+idle_reset_ms = 5000
+thresholds = [9]
+rates = [1.0, 1.5]
+level_images = ["assets/other.png"]
+interrupts = [{ key = "ENTER", image = "assets/other.png", duration_ms = 1000 }]
+)");
+    std::string error;
+    const auto package = CandidateSkinCatalog::Load(root, "art", &error);
+    REQUIRE(error.empty());
+    REQUIRE(package.has_value());
+    const auto &dec = package->freeDecorations.at(0);
+    REQUIRE_EQ(dec.speedImages, std::vector<std::string>({"assets/other.png"}));
+    REQUIRE_EQ(dec.speedInterrupts.size(), static_cast<std::size_t>(1));
+    REQUIRE_EQ(dec.speedInterrupts[0].key, 13u);
+    REQUIRE_EQ(dec.speedInterrupts[0].durationMs, 1000);
+    RemoveSkin(root);
+}
+
+TEST_CASE(typing_speed_runtime_preserves_phase_and_resumes_after_interrupt)
+{
+    using namespace InteractiveSkin;
+    using namespace std::chrono_literals;
+    struct Restore
+    {
+        ~Restore()
+        {
+            ConfigureSpeed(false);
+            SetEnabled(true);
+            ConfigureKeys({});
+        }
+    } restore;
+    SetEnabled(true);
+    ConfigureKeys({13, 8});
+    ConfigureSpeed(true);
+    DecorationAnimation decoration;
+    decoration.speedPaths = {L"dance"};
+    decoration.speedThresholds = {9, 26};
+    decoration.speedRates = {1.0, 1.5, 3.0};
+    decoration.speedInterrupts = {{{13}, L"enter", 1000}, {{8}, L"backspace", 500}};
+    const auto t = Clock::time_point{} + 100s;
+    if constexpr (kCompiled)
+    {
+        const auto first = decoration.Resolve(t, true);
+        REQUIRE(first.has_value());
+        REQUIRE_EQ(first->rate, 1.0);
+        for (int i = 0; i < 26; ++i)
+            Activity().Note(t + 100ms);
+        const auto fast = decoration.Resolve(t + 100ms, true);
+        REQUIRE(fast.has_value());
+        REQUIRE_EQ(fast->rate, 3.0);
+        REQUIRE_EQ(*fast->elapsedMs, 100.0);
+        REQUIRE_EQ(*decoration.Resolve(t + 200ms, true)->elapsedMs, 400.0);
+        DecorationKeyEvents::Active().Note(13, t + 210ms);
+        REQUIRE_EQ(*decoration.Resolve(t + 210ms, true)->path, std::wstring(L"enter"));
+        DecorationKeyEvents::Active().Note(8, t + 220ms);
+        REQUIRE_EQ(*decoration.Resolve(t + 220ms, true)->path, std::wstring(L"backspace"));
+        REQUIRE_EQ(*decoration.Resolve(t + 720ms, true)->path, std::wstring(L"dance"));
+        const auto idle = decoration.Resolve(t + 5200ms, true);
+        REQUIRE_EQ(idle->rate, 1.0);
+        SetEnabled(false);
+        REQUIRE(!decoration.Resolve(t + 5300ms, true));
+        REQUIRE_EQ(Activity().Count(t + 5300ms, 4000, 5000), 0u);
+    }
+    else
+    {
+        REQUIRE(!decoration.Resolve(t, true));
+    }
+}
