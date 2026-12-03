@@ -678,3 +678,18 @@ TEST_CASE(shipped_credentials_survive_template_upgrade)
         REQUIRE_EQ(merged["ai_assistant"]["token_openai"].value_or(std::string()), std::string("real-ai-openai"));
     }
 }
+
+
+TEST_CASE(interactive_skin_setting_survives_template_upgrade)
+{
+    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
+    REQUIRE(static_cast<bool>(input));
+    const std::string installed((std::istreambuf_iterator<char>(input)), {});
+    const std::string old = "[appearance]\ncandidate_skin = \"fluent\"\n";
+    const std::string disabled = old + "interactive_skins = false\n";
+    const auto fresh = toml::parse(MergeConfigIntoTemplate(installed, old, old));
+    REQUIRE(fresh["appearance"]["interactive_skins"].value_or(false));
+    const auto kept = toml::parse(MergeConfigIntoTemplate(installed, disabled, old));
+    REQUIRE(kept["appearance"]["interactive_skins"].is_boolean());
+    REQUIRE(!kept["appearance"]["interactive_skins"].value_or(true));
+}
