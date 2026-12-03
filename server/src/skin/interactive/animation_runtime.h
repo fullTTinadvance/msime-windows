@@ -85,6 +85,13 @@ struct DecorationAnimation
     std::vector<unsigned> speedThresholds;
     std::vector<double> speedRates;
     std::vector<std::wstring> speedPaths;
+    struct SpeedInterrupt
+    {
+        std::vector<unsigned> keys;
+        std::wstring path;
+        int durationMs = 0;
+    };
+    std::vector<SpeedInterrupt> speedInterrupts;
     PlaybackPhase phase;
     std::optional<std::size_t> lastSpeedImage;
 
@@ -104,6 +111,23 @@ struct DecorationAnimation
             const bool changed = lastSpeedImage && *lastSpeedImage != image;
             const double elapsed = phase.Update(now, rate, changed);
             lastSpeedImage = image;
+            const SpeedInterrupt *active = nullptr;
+            std::optional<Clock::time_point> latest;
+            for (const auto &interrupt : speedInterrupts)
+            {
+                const auto start = DecorationKeyEvents::Active().Latest(interrupt.keys);
+                if (start && (!latest || *start > *latest))
+                {
+                    latest = start;
+                    active = &interrupt;
+                }
+            }
+            // A later interrupt supersedes an earlier one; do not resume older actions.
+            if (active && DecorationKeyEvents::Playing(latest, now, active->durationMs))
+            {
+                const auto end = *latest + std::chrono::milliseconds(active->durationMs);
+                return Frame{&active->path, *latest, (std::min)(end, now + std::chrono::milliseconds(50))};
+            }
             return Frame{&speedPaths[image], now, now + std::chrono::milliseconds(50), elapsed, rate};
         }
         if (!triggerKeys.empty())
