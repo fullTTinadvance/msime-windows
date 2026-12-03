@@ -3,6 +3,7 @@
 #include "skin/interactive/decoration_key_events.h"
 #include "skin/interactive/decoration_playlist.h"
 #include "skin/interactive/typing_speed.h"
+#include "skin/interactive/time_rules.h"
 
 #include <optional>
 #include <string>
@@ -92,6 +93,40 @@ struct DecorationAnimation
         int durationMs = 0;
     };
     std::vector<SpeedInterrupt> speedInterrupts;
+    struct TimeRule
+    {
+        int startMinute = 0;
+        int endMinute = 0;
+        int idleMs = 0;
+        std::wstring path;
+    };
+    std::vector<TimeRule> timeRules;
+    std::optional<Clock::time_point> firstVisible;
+    std::optional<std::size_t> lastRule;
+    Clock::time_point ruleEpoch{};
+    std::optional<Frame> ResolveTime(Clock::time_point now, int minute)
+    {
+        if (timeRules.empty())
+            return std::nullopt;
+        if (!firstVisible)
+            firstVisible = now;
+        const auto last = Activity().LastInput().value_or(*firstVisible);
+        const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
+        const auto deadline = now + std::chrono::milliseconds(250);
+        for (std::size_t i = 0; i < timeRules.size(); ++i)
+        {
+            const auto &rule = timeRules[i];
+            if (MatchesTimeRule(minute, rule.startMinute, rule.endMinute, idle, rule.idleMs))
+            {
+                if (!lastRule || *lastRule != i)
+                    ruleEpoch = now;
+                lastRule = i;
+                return Frame{&rule.path, ruleEpoch, deadline};
+            }
+        }
+        lastRule.reset();
+        return Frame{nullptr, now, deadline};
+    }
     PlaybackPhase phase;
     std::optional<std::size_t> lastSpeedImage;
 
@@ -101,8 +136,11 @@ struct DecorationAnimation
         {
             phase.Reset();
             lastSpeedImage.reset();
+            firstVisible.reset();
+            lastRule.reset();
             return std::nullopt;
         }
+        const auto timed = timeRules.empty() ? std::nullopt : ResolveTime(now, LocalMinute());
         if (!speedRates.empty() && !speedPaths.empty())
         {
             const auto level = SpeedLevel(Activity().Count(now, speedWindowMs, speedIdleMs), speedThresholds);
@@ -128,8 +166,12 @@ struct DecorationAnimation
                 const auto end = *latest + std::chrono::milliseconds(active->durationMs);
                 return Frame{&active->path, *latest, (std::min)(end, now + std::chrono::milliseconds(50))};
             }
+            if (timed && timed->path)
+                return timed;
             return Frame{&speedPaths[image], now, now + std::chrono::milliseconds(50), elapsed, rate};
         }
+        if (timed)
+            return timed;
         if (!triggerKeys.empty())
         {
             Frame frame;
