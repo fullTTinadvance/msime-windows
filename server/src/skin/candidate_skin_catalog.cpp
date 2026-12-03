@@ -1747,12 +1747,56 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         const auto *animation = animationNode->as_table();
                         std::string mode;
                         if (!animation || !animation->contains("mode") ||
-                            !ReadEnum(*animation, "mode", {"random", "sequential", "keypress", "typing_speed"}, mode))
+                            !ReadEnum(*animation, "mode", {"random", "sequential", "keypress", "typing_speed", "schedule"}, mode))
                         {
-                            SetError(error, "decorations.animation.mode must be random, sequential, keypress or typing_speed");
+                            SetError(error, "decorations.animation.mode must be random, sequential, keypress, typing_speed or schedule");
                             return std::nullopt;
                         }
-                        if (mode == "typing_speed")
+                        if (const auto *rulesNode = animation->get("time_rules"))
+                        {
+                            const auto *rules = rulesNode->as_array();
+                            if ((mode != "schedule" && mode != "typing_speed") || !rules ||
+                                rules->empty() || rules->size() > 32)
+                            {
+                                SetError(error, "time_rules requires schedule or typing_speed and 1–32 rules");
+                                return std::nullopt;
+                            }
+                            for (const auto &node : *rules)
+                            {
+                                const auto *table = node.as_table();
+                                FreeDecoration::TimeRule rule;
+                                if (!table || !ReadString(*table, "image", rule.image, 256, true) ||
+                                    !IsSafeRelativeResource(rule.image) || !IsAnimatableImagePath(rule.image))
+                                {
+                                    SetError(error, "invalid time rule image");
+                                    return std::nullopt;
+                                }
+                                const auto *start = (*table)["start_minute"].as_integer();
+                                const auto *end = (*table)["end_minute"].as_integer();
+                                const auto *idleNode = table->get("idle_ms");
+                                const auto *idle = idleNode ? idleNode->as_integer() : nullptr;
+                                if (!start || !end || start->get() < 0 || start->get() >= 1440 ||
+                                    end->get() < 0 || end->get() > 1440 || start->get() == end->get() ||
+                                    (idleNode && (!idle || idle->get() < 0 || idle->get() > 86400000)))
+                                {
+                                    SetError(error, "invalid time rule minutes or idle_ms");
+                                    return std::nullopt;
+                                }
+                                rule.startMinute = static_cast<int>(start->get());
+                                rule.endMinute = static_cast<int>(end->get());
+                                rule.idleMs = idle ? static_cast<int>(idle->get()) : 0;
+                                dec.timeRules.push_back(std::move(rule));
+                            }
+                        }
+                        if (mode == "schedule")
+                        {
+                            if (dec.timeRules.empty())
+                            {
+                                SetError(error, "schedule requires time_rules");
+                                return std::nullopt;
+                            }
+                        }
+                        else if (mode == "typing_speed")
                         {
                             const auto *window = (*animation)["window_ms"].as_integer();
                             const auto *idle = (*animation)["idle_reset_ms"].as_integer();
@@ -1980,6 +2024,14 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             {
                 SetError(error, "missing decoration trigger_image");
                 return std::nullopt;
+            }
+            for (const auto &rule : dec.timeRules)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(rule.image), ec))
+                {
+                    SetError(error, "missing time rule image");
+                    return std::nullopt;
+                }
             }
             for (const auto &interrupt : dec.speedInterrupts)
             {
