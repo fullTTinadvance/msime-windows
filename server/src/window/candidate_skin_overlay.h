@@ -1,8 +1,7 @@
 #pragma once
 
 #include "msimeui/Layout.h"
-#include "window/decoration_playlist.h"
-#include "window/decoration_key_events.h"
+#include "skin/interactive/animation_runtime.h"
 
 #include <optional>
 #include <string>
@@ -22,11 +21,7 @@ class CandidateSkinOverlay : public msimeui::Visual
     struct Item
     {
         std::wstring path;
-        std::vector<std::wstring> animationPaths;
-        std::optional<DecorationPlaylist> playlist;
-        std::vector<unsigned> triggerKeys;
-        std::wstring triggerPath;
-        int triggerDurationMs = 0;
+        InteractiveSkin::DecorationAnimation animation;
         // top-left / top-right / bottom-left / bottom-right / left / right / top / bottom / center
         std::string anchor = "right";
         // 相对锚点的平移量，正数向右、向下。
