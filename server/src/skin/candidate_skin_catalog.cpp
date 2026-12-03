@@ -1741,6 +1741,53 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         SetError(error, "candidate_window.decorations 的 width_dip 与 height_dip 必须大于 0");
                         return std::nullopt;
                     }
+                    if (const auto *animationNode = decTable->get("animation"))
+                    {
+                        const auto *animation = animationNode->as_table();
+                        std::string mode;
+                        if (!animation || !animation->contains("mode") ||
+                            !ReadEnum(*animation, "mode", {"random", "sequential"}, mode))
+                        {
+                            SetError(error, "decorations.animation.mode must be random or sequential");
+                            return std::nullopt;
+                        }
+                        dec.animationRandom = mode == "random";
+                        const auto *images = (*animation)["images"].as_array();
+                        if (!images || images->empty() || images->size() > 31)
+                        {
+                            SetError(error, "decorations.animation.images must contain 1–31 alternative images");
+                            return std::nullopt;
+                        }
+                        for (const auto &node : *images)
+                        {
+                            const auto *value = node.as_string();
+                            if (!value || value->get().size() > 256 || !IsSafeRelativeResource(value->get()) ||
+                                !IsAnimatableImagePath(value->get()) || value->get() == dec.image ||
+                                std::find(dec.animationImages.begin(), dec.animationImages.end(), value->get()) !=
+                                    dec.animationImages.end())
+                            {
+                                SetError(error, "decorations.animation.images contains an invalid or duplicate image");
+                                return std::nullopt;
+                            }
+                            dec.animationImages.push_back(value->get());
+                        }
+                        const auto *interval = (*animation)["interval_ms"].as_array();
+                        if (!interval || interval->size() != 2 || !(*interval)[0].is_integer() ||
+                            !(*interval)[1].is_integer())
+                        {
+                            SetError(error, "decorations.animation.interval_ms must be [min, max] in milliseconds");
+                            return std::nullopt;
+                        }
+                        const auto minMs = (*interval)[0].as_integer()->get();
+                        const auto maxMs = (*interval)[1].as_integer()->get();
+                        if (minMs < 100 || maxMs < minMs || maxMs > 3600000)
+                        {
+                            SetError(error, "decorations.animation.interval_ms must satisfy 100 <= min <= max <= 3600000");
+                            return std::nullopt;
+                        }
+                        dec.animationMinMs = static_cast<int>(minMs);
+                        dec.animationMaxMs = static_cast<int>(maxMs);
+                    }
                     package.freeDecorations.push_back(dec);
                 }
             }
@@ -1805,6 +1852,14 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             {
                 SetError(error, "找不到 candidate_window.decorations.image 文件");
                 return std::nullopt;
+            }
+            for (const auto &image : dec.animationImages)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(image), ec))
+                {
+                    SetError(error, "找不到 candidate_window.decorations.animation.images 文件");
+                    return std::nullopt;
+                }
             }
         }
         // bar 模式用不到这些图，不去检查。
