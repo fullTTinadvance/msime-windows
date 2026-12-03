@@ -2,6 +2,7 @@
 
 #include "msimeui/Layout.h"
 #include "window/decoration_playlist.h"
+#include "window/decoration_key_events.h"
 
 #include <optional>
 #include <string>
@@ -23,6 +24,9 @@ class CandidateSkinOverlay : public msimeui::Visual
         std::wstring path;
         std::vector<std::wstring> animationPaths;
         std::optional<DecorationPlaylist> playlist;
+        std::vector<unsigned> triggerKeys;
+        std::wstring triggerPath;
+        int triggerDurationMs = 0;
         // top-left / top-right / bottom-left / bottom-right / left / right / top / bottom / center
         std::string anchor = "right";
         // 相对锚点的平移量，正数向右、向下。
