@@ -1759,7 +1759,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                             const auto *thresholds = (*animation)["thresholds"].as_array();
                             const auto *rates = (*animation)["rates"].as_array();
                             if (!window || window->get() < 100 || window->get() > 10000 ||
-                                window->get() % 100 != 0 || !idle || idle->get() < 100 ||
+                                window->get() % 100 != 0 || !idle || idle->get() < window->get() ||
                                 idle->get() > 60000 || !thresholds || thresholds->empty() ||
                                 thresholds->size() > 7 || !rates || rates->size() != thresholds->size() + 1)
                             {
