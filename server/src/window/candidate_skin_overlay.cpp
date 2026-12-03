@@ -48,7 +48,9 @@ void CandidateSkinOverlay::Render(msimeui::DeviceResources &deviceResources)
         {
             deviceResources.RequestAnimationDeadline(frame->deadline);
             if (frame->path)
-                bitmap = deviceResources.GetImageFrameAt(*frame->path, frame->epoch, &sourceSize);
+                bitmap = frame->elapsedMs
+                    ? deviceResources.GetImageFrameScaled(*frame->path, *frame->elapsedMs, frame->rate, &sourceSize)
+                    : deviceResources.GetImageFrameAt(*frame->path, frame->epoch, &sourceSize);
         }
         if (!bitmap)
             bitmap = deviceResources.GetImageFrame(item.path, &sourceSize);
