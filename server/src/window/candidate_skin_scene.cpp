@@ -82,19 +82,19 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
         item.path = packageRoot + Widen(dec.image);
         if (!dec.animationImages.empty())
         {
-            item.animationPaths.push_back(item.path);
+            item.animation.animationPaths.push_back(item.path);
             for (const auto &image : dec.animationImages)
             {
-                item.animationPaths.push_back(packageRoot + Widen(image));
+                item.animation.animationPaths.push_back(packageRoot + Widen(image));
             }
-            item.playlist.emplace();
-            item.playlist->Configure(item.animationPaths.size(), dec.animationRandom, dec.animationMinMs,
+            item.animation.playlist.emplace();
+            item.animation.playlist->Configure(item.animation.animationPaths.size(), dec.animationRandom, dec.animationMinMs,
                                      dec.animationMaxMs);
         }
-        item.triggerKeys = dec.triggerKeys;
+        item.animation.triggerKeys = dec.triggerKeys;
         if (!dec.triggerImage.empty())
-            item.triggerPath = packageRoot + Widen(dec.triggerImage);
-        item.triggerDurationMs = dec.triggerDurationMs;
+            item.animation.triggerPath = packageRoot + Widen(dec.triggerImage);
+        item.animation.triggerDurationMs = dec.triggerDurationMs;
         item.anchor = dec.anchor;
         item.offsetXDip = static_cast<float>(dec.offsetXDip);
         item.offsetYDip = static_cast<float>(dec.offsetYDip);
@@ -928,7 +928,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         for (const auto *layer : {&layers.below, &layers.above})
             for (const auto &dec : *layer)
                 boundKeys.insert(boundKeys.end(), dec.triggerKeys.begin(), dec.triggerKeys.end());
-        DecorationKeyEvents::Active().Configure(boundKeys);
+        InteractiveSkin::ConfigureKeys(boundKeys);
         skinOverlayBack_->SetItems(OverlayItems(layers.below, packageRoot));
         skinOverlayFront_->SetItems(OverlayItems(layers.above, packageRoot));
     }
