@@ -91,6 +91,10 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
             item.playlist->Configure(item.animationPaths.size(), dec.animationRandom, dec.animationMinMs,
                                      dec.animationMaxMs);
         }
+        item.triggerKeys = dec.triggerKeys;
+        if (!dec.triggerImage.empty())
+            item.triggerPath = packageRoot + Widen(dec.triggerImage);
+        item.triggerDurationMs = dec.triggerDurationMs;
         item.anchor = dec.anchor;
         item.offsetXDip = static_cast<float>(dec.offsetXDip);
         item.offsetYDip = static_cast<float>(dec.offsetYDip);
@@ -920,6 +924,11 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
             // 挂件可以声明 layouts，横竖各用自己那一套；没声明的横竖都画。
             layers = CandidateSkinLayers::SplitDecorations(package->freeDecorations, skinLayout);
         }
+        std::vector<unsigned> boundKeys;
+        for (const auto *layer : {&layers.below, &layers.above})
+            for (const auto &dec : *layer)
+                boundKeys.insert(boundKeys.end(), dec.triggerKeys.begin(), dec.triggerKeys.end());
+        DecorationKeyEvents::Active().Configure(boundKeys);
         skinOverlayBack_->SetItems(OverlayItems(layers.below, packageRoot));
         skinOverlayFront_->SetItems(OverlayItems(layers.above, packageRoot));
     }
