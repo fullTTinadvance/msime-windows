@@ -37,13 +37,11 @@ class State
   public:
     bool Enabled() const noexcept
     {
-        return kCompiled && enabled_.load(std::memory_order_relaxed);
+        return enabled_.load(std::memory_order_relaxed);
     }
 
     void SetEnabled(bool enabled)
     {
-        if constexpr (!kCompiled)
-            return;
         std::lock_guard<std::mutex> lock(mutex_);
         if (enabled_.exchange(enabled) != enabled)
             last_.fill(std::nullopt);
@@ -85,7 +83,7 @@ class State
     }
 
   private:
-    std::atomic<bool> enabled_{kCompiled};
+    std::atomic<bool> enabled_{true};
     std::mutex mutex_;
     std::bitset<256> keys_;
     std::array<std::optional<Time>, 256> last_{};
