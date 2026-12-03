@@ -376,6 +376,25 @@ DeviceResources::AnimatedBitmapEntry *DeviceResources::FindOrLoadAnimation(const
 
 ID2D1Bitmap *DeviceResources::GetImageFrame(const std::wstring &filePath, D2D1_SIZE_F *size)
 {
+    return GetImageFrameAt(filePath, animationEpoch_, size);
+}
+
+DeviceResources::AnimationClock::time_point DeviceResources::GetFrameTime() const
+{
+    return frameTime_.value_or(AnimationClock::now());
+}
+
+void DeviceResources::RequestAnimationDeadline(AnimationClock::time_point deadline)
+{
+    if (animationsEnabled_ && (!nextAnimationDeadline_ || deadline < *nextAnimationDeadline_))
+    {
+        nextAnimationDeadline_ = deadline;
+    }
+}
+
+ID2D1Bitmap *DeviceResources::GetImageFrameAt(const std::wstring &filePath, AnimationClock::time_point epoch,
+                                             D2D1_SIZE_F *size)
+{
     if (filePath.empty() || !GetRenderTarget())
     {
         return nullptr;
@@ -396,18 +415,13 @@ ID2D1Bitmap *DeviceResources::GetImageFrame(const std::wstring &filePath, D2D1_S
     {
         *size = entry->size;
     }
-    const AnimationClock::time_point now = frameTime_.value_or(AnimationClock::now());
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - animationEpoch_).count();
+    const AnimationClock::time_point now = GetFrameTime();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - epoch).count();
     const AnimationTimeline::Sample sample =
         entry->timeline.SampleAt(static_cast<uint64_t>((std::max)(elapsed, static_cast<decltype(elapsed)>(0))));
     if (sample.nextChangeMs)
     {
-        const AnimationClock::time_point deadline =
-            animationEpoch_ + std::chrono::milliseconds(static_cast<int64_t>(*sample.nextChangeMs));
-        if (!nextAnimationDeadline_ || deadline < *nextAnimationDeadline_)
-        {
-            nextAnimationDeadline_ = deadline;
-        }
+        RequestAnimationDeadline(epoch + std::chrono::milliseconds(static_cast<int64_t>(*sample.nextChangeMs)));
     }
     return entry->frames[(std::min)(sample.frameIndex, entry->frames.size() - 1)].Get();
 }
