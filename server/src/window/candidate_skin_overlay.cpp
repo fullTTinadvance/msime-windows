@@ -43,34 +43,15 @@ void CandidateSkinOverlay::Render(msimeui::DeviceResources &deviceResources)
         // 动图按动画时钟取当前帧，并把下一次换帧时间报给宿主。
         D2D1_SIZE_F sourceSize = {};
         ID2D1Bitmap *bitmap = nullptr;
-        if (!item.triggerKeys.empty() && deviceResources.AreAnimationsEnabled())
+        if (const auto frame = item.animation.Resolve(deviceResources.GetFrameTime(),
+                                                      deviceResources.AreAnimationsEnabled()))
         {
-            const auto now = deviceResources.GetFrameTime();
-            const auto start = DecorationKeyEvents::Active().Latest(item.triggerKeys);
-            if (DecorationKeyEvents::Playing(start, now, item.triggerDurationMs))
-            {
-                bitmap = deviceResources.GetImageFrameAt(item.triggerPath, *start, &sourceSize);
-                deviceResources.RequestAnimationDeadline(*start + std::chrono::milliseconds(item.triggerDurationMs));
-            }
-            if (!bitmap)
-                bitmap = deviceResources.GetImageFrame(item.path, &sourceSize);
-            // A still idle image must also be able to react to the next key.
-            deviceResources.RequestAnimationDeadline(now + std::chrono::milliseconds(50));
+            deviceResources.RequestAnimationDeadline(frame->deadline);
+            if (frame->path)
+                bitmap = deviceResources.GetImageFrameAt(*frame->path, frame->epoch, &sourceSize);
         }
-        else if (item.playlist && deviceResources.AreAnimationsEnabled())
-        {
-            const auto &sample = item.playlist->Update(deviceResources.GetFrameTime());
-            bitmap = deviceResources.GetImageFrameAt(item.animationPaths[sample.index], sample.epoch, &sourceSize);
-            deviceResources.RequestAnimationDeadline(sample.deadline);
-            if (!bitmap)
-            {
-                bitmap = deviceResources.GetImageFrame(item.path, &sourceSize);
-            }
-        }
-        else
-        {
+        if (!bitmap)
             bitmap = deviceResources.GetImageFrame(item.path, &sourceSize);
-        }
         if (!bitmap || sourceSize.width <= 0.0f || sourceSize.height <= 0.0f)
         {
             continue;
