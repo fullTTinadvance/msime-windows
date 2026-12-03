@@ -75,7 +75,7 @@ class TypingActivity
     }
     void Clear()
     {
-        buckets_.fill({});
+        buckets_.fill(Bucket{});
         last_.reset();
     }
     std::mutex mutex_;
@@ -93,7 +93,7 @@ inline TypingActivity &Activity()
 inline bool IsTypingKey(unsigned key)
 {
     return (key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9') ||
-           key == 0x08 || key == 0x0D || key == 0x20;
+           key == 0x08 || key == 0x0D;
 }
 
 inline std::size_t SpeedLevel(unsigned count, const std::vector<unsigned> &thresholds)
