@@ -1747,12 +1747,71 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         const auto *animation = animationNode->as_table();
                         std::string mode;
                         if (!animation || !animation->contains("mode") ||
-                            !ReadEnum(*animation, "mode", {"random", "sequential", "keypress"}, mode))
+                            !ReadEnum(*animation, "mode", {"random", "sequential", "keypress", "typing_speed"}, mode))
                         {
-                            SetError(error, "decorations.animation.mode must be random, sequential or keypress");
+                            SetError(error, "decorations.animation.mode must be random, sequential, keypress or typing_speed");
                             return std::nullopt;
                         }
-                        if (mode == "keypress")
+                        if (mode == "typing_speed")
+                        {
+                            const auto *window = (*animation)["window_ms"].as_integer();
+                            const auto *idle = (*animation)["idle_reset_ms"].as_integer();
+                            const auto *thresholds = (*animation)["thresholds"].as_array();
+                            const auto *rates = (*animation)["rates"].as_array();
+                            if (!window || window->get() < 100 || window->get() > 10000 ||
+                                window->get() % 100 != 0 || !idle || idle->get() < 100 ||
+                                idle->get() > 60000 || !thresholds || thresholds->empty() ||
+                                thresholds->size() > 7 || !rates || rates->size() != thresholds->size() + 1)
+                            {
+                                SetError(error, "invalid typing_speed window, idle time, thresholds or rates");
+                                return std::nullopt;
+                            }
+                            dec.speedWindowMs = static_cast<int>(window->get());
+                            dec.speedIdleMs = static_cast<int>(idle->get());
+                            unsigned previous = 0;
+                            for (const auto &node : *thresholds)
+                            {
+                                const auto *value = node.as_integer();
+                                if (!value || value->get() <= previous || value->get() > 1000)
+                                {
+                                    SetError(error, "typing_speed thresholds must be increasing positive counts");
+                                    return std::nullopt;
+                                }
+                                previous = static_cast<unsigned>(value->get());
+                                dec.speedThresholds.push_back(previous);
+                            }
+                            for (const auto &node : *rates)
+                            {
+                                const auto rate = node.value<double>();
+                                if (!rate || !(*rate >= 0.25 && *rate <= 4.0))
+                                {
+                                    SetError(error, "typing_speed rates must be between 0.25 and 4");
+                                    return std::nullopt;
+                                }
+                                dec.speedRates.push_back(*rate);
+                            }
+                            if (const auto *imagesNode = animation->get("level_images"))
+                            {
+                                const auto *images = imagesNode->as_array();
+                                if (!images || images->size() != thresholds->size())
+                                {
+                                    SetError(error, "typing_speed level_images requires one image per non-default level");
+                                    return std::nullopt;
+                                }
+                                for (const auto &node : *images)
+                                {
+                                    const auto *value = node.as_string();
+                                    if (!value || value->get().size() > 256 ||
+                                        !IsSafeRelativeResource(value->get()) || !IsAnimatableImagePath(value->get()))
+                                    {
+                                        SetError(error, "invalid typing_speed level image");
+                                        return std::nullopt;
+                                    }
+                                    dec.speedImages.push_back(value->get());
+                                }
+                            }
+                        }
+                        else if (mode == "keypress")
                         {
                             const auto *keys = (*animation)["keys"].as_array();
                             const auto *duration = (*animation)["duration_ms"].as_integer();
@@ -1888,6 +1947,14 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             {
                 SetError(error, "missing decoration trigger_image");
                 return std::nullopt;
+            }
+            for (const auto &image : dec.speedImages)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(image), ec))
+                {
+                    SetError(error, "missing typing_speed level image");
+                    return std::nullopt;
+                }
             }
             for (const auto &image : dec.animationImages)
             {
