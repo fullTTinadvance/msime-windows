@@ -1810,6 +1810,39 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                                     dec.speedImages.push_back(value->get());
                                 }
                             }
+                            if (const auto *interruptsNode = animation->get("interrupts"))
+                            {
+                                const auto *interrupts = interruptsNode->as_array();
+                                if (!interrupts || interrupts->size() > 8)
+                                {
+                                    SetError(error, "typing_speed interrupts must contain at most 8 bindings");
+                                    return std::nullopt;
+                                }
+                                for (const auto &node : *interrupts)
+                                {
+                                    const auto *table = node.as_table();
+                                    FreeDecoration::SpeedInterrupt interrupt;
+                                    std::string keyName;
+                                    if (!table || !ReadString(*table, "key", keyName, 16, true) ||
+                                        !(interrupt.key = DecorationKeyEvents::ParseKey(keyName)) ||
+                                        !ReadString(*table, "image", interrupt.image, 256, true) ||
+                                        !IsSafeRelativeResource(interrupt.image) || !IsAnimatableImagePath(interrupt.image))
+                                    {
+                                        SetError(error, "invalid typing_speed interrupt");
+                                        return std::nullopt;
+                                    }
+                                    const auto *duration = (*table)["duration_ms"].as_integer();
+                                    if (!duration || duration->get() < 50 || duration->get() > 10000 ||
+                                        std::any_of(dec.speedInterrupts.begin(), dec.speedInterrupts.end(),
+                                                    [&](const auto &other) { return other.key == interrupt.key; }))
+                                    {
+                                        SetError(error, "invalid typing_speed interrupt duration or duplicate key");
+                                        return std::nullopt;
+                                    }
+                                    interrupt.durationMs = static_cast<int>(duration->get());
+                                    dec.speedInterrupts.push_back(std::move(interrupt));
+                                }
+                            }
                         }
                         else if (mode == "keypress")
                         {
@@ -1947,6 +1980,14 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             {
                 SetError(error, "missing decoration trigger_image");
                 return std::nullopt;
+            }
+            for (const auto &interrupt : dec.speedInterrupts)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(interrupt.image), ec))
+                {
+                    SetError(error, "missing typing_speed interrupt image");
+                    return std::nullopt;
+                }
             }
             for (const auto &image : dec.speedImages)
             {
