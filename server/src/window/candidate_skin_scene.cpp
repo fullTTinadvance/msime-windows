@@ -93,6 +93,16 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
         }
         if (InteractiveSkin::Enabled())
         {
+            item.animation.speedWindowMs = dec.speedWindowMs;
+            item.animation.speedIdleMs = dec.speedIdleMs;
+            item.animation.speedThresholds = dec.speedThresholds;
+            item.animation.speedRates = dec.speedRates;
+            if (!dec.speedRates.empty())
+            {
+                item.animation.speedPaths.push_back(item.path);
+                for (const auto &image : dec.speedImages)
+                    item.animation.speedPaths.push_back(packageRoot + Widen(image));
+            }
             item.animation.triggerKeys = dec.triggerKeys;
             if (!dec.triggerImage.empty())
                 item.animation.triggerPath = packageRoot + Widen(dec.triggerImage);
@@ -928,10 +938,15 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
             layers = CandidateSkinLayers::SplitDecorations(package->freeDecorations, skinLayout);
         }
         std::vector<unsigned> boundKeys;
+        bool usesSpeed = false;
         for (const auto *layer : {&layers.below, &layers.above})
             for (const auto &dec : *layer)
+            {
                 boundKeys.insert(boundKeys.end(), dec.triggerKeys.begin(), dec.triggerKeys.end());
+                usesSpeed = usesSpeed || !dec.speedRates.empty();
+            }
         InteractiveSkin::ConfigureKeys(boundKeys);
+        InteractiveSkin::ConfigureSpeed(usesSpeed && InteractiveSkin::Enabled());
         skinOverlayBack_->SetItems(OverlayItems(layers.below, packageRoot));
         skinOverlayFront_->SetItems(OverlayItems(layers.above, packageRoot));
     }
