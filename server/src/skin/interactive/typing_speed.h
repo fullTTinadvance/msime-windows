@@ -43,6 +43,11 @@ class TypingActivity
             ++bucket.count;
         last_ = now;
     }
+    std::optional<SpeedClock::time_point> LastInput()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return active_ ? last_ : std::nullopt;
+    }
     unsigned Count(SpeedClock::time_point now, int windowMs, int idleMs)
     {
         std::lock_guard<std::mutex> lock(mutex_);
