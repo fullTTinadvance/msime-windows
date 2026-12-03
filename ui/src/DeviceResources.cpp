@@ -1,3 +1,4 @@
+#include <cmath>
 #include "msimeui/DeviceResources.h"
 
 #include "msimeui/Fonts.h"
@@ -422,6 +423,42 @@ ID2D1Bitmap *DeviceResources::GetImageFrameAt(const std::wstring &filePath, Anim
     if (sample.nextChangeMs)
     {
         RequestAnimationDeadline(epoch + std::chrono::milliseconds(static_cast<int64_t>(*sample.nextChangeMs)));
+    }
+    return entry->frames[(std::min)(sample.frameIndex, entry->frames.size() - 1)].Get();
+}
+
+ID2D1Bitmap *DeviceResources::GetImageFrameScaled(const std::wstring &filePath, double elapsedMs, double rate,
+                                                 D2D1_SIZE_F *size)
+{
+    if (filePath.empty() || !GetRenderTarget())
+    {
+        return nullptr;
+    }
+    // Without animations an image is exactly what a still decoder shows: the APNG default image,
+    // the first GIF frame. Nothing animated is decoded or kept on the GPU for it.
+    if (!animationsEnabled_)
+    {
+        return GetBitmapFromFile(filePath, size);
+    }
+    AnimatedBitmapEntry *entry = FindOrLoadAnimation(filePath);
+    if (!entry)
+    {
+        return GetBitmapFromFile(filePath, size);
+    }
+    entry->lastFrame = frame_;
+    if (size)
+    {
+        *size = entry->size;
+    }
+    const AnimationClock::time_point now = GetFrameTime();
+    const auto elapsed = static_cast<uint64_t>((std::max)(0.0, elapsedMs));
+    const AnimationTimeline::Sample sample =
+        entry->timeline.SampleAt(elapsed);
+    if (sample.nextChangeMs)
+    {
+        const double remaining = (std::max)(0.0, static_cast<double>(*sample.nextChangeMs) - elapsedMs);
+        const auto delay = static_cast<int64_t>(std::ceil(remaining / (std::max)(0.25, rate)));
+        RequestAnimationDeadline(now + std::chrono::milliseconds((std::max)(int64_t{1}, delay)));
     }
     return entry->frames[(std::min)(sample.frameIndex, entry->frames.size() - 1)].Get();
 }
