@@ -431,3 +431,78 @@ TEST_CASE(interactive_skin_module_toggle_preserves_idle_and_clears_key_state)
         REQUIRE(!playlist.Resolve(start, true));
     }
 }
+
+
+TEST_CASE(candidate_skin_catalog_reads_typing_speed)
+{
+    const auto root = WriteSkin(L"typing-speed", R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "typing_speed"
+window_ms = 4000
+idle_reset_ms = 5000
+thresholds = [9, 26]
+rates = [1.0, 1.5, 3.0]
+)");
+    std::string error;
+    const auto package = CandidateSkinCatalog::Load(root, "art", &error);
+    REQUIRE(error.empty());
+    REQUIRE(package.has_value());
+    const auto &dec = package->freeDecorations.at(0);
+    REQUIRE_EQ(dec.speedWindowMs, 4000);
+    REQUIRE_EQ(dec.speedIdleMs, 5000);
+    REQUIRE_EQ(dec.speedThresholds, std::vector<unsigned>({9, 26}));
+    REQUIRE_EQ(dec.speedRates, std::vector<double>({1.0, 1.5, 3.0}));
+    RemoveSkin(root);
+}
+
+TEST_CASE(candidate_skin_catalog_rejects_invalid_typing_speed)
+{
+    const std::string head = R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "typing_speed"
+window_ms = 4000
+idle_reset_ms = 5000
+)";
+    REQUIRE(LoadFails(L"speed-thresholds", head + "thresholds = [26, 9]\nrates = [1.0, 1.5, 3.0]\n"));
+    REQUIRE(LoadFails(L"speed-rate", head + "thresholds = [9]\nrates = [1.0, 8.0]\n"));
+    REQUIRE(LoadFails(L"speed-level-count", head + "thresholds = [9, 26]\nrates = [1.0, 1.5]\n"));
+    REQUIRE(LoadFails(L"speed-image", head + "thresholds = [9]\nrates = [1.0, 1.5]\nlevel_images = [\"assets/missing.png\"]\n"));
+}
+
+TEST_CASE(typing_speed_counts_and_playback_phase)
+{
+    using namespace InteractiveSkin;
+    using namespace std::chrono_literals;
+    TypingActivity activity;
+    const auto start = SpeedClock::time_point{} + 100s;
+    activity.Note(start);
+    REQUIRE_EQ(activity.Count(start, 4000, 5000), 0u);
+    activity.Configure(true);
+    for (int i = 0; i < 26; ++i)
+        activity.Note(start + i * 100ms);
+    REQUIRE_EQ(activity.Count(start + 2500ms, 4000, 5000), 26u);
+    REQUIRE_EQ(SpeedLevel(8, {9, 26}), static_cast<std::size_t>(0));
+    REQUIRE_EQ(SpeedLevel(9, {9, 26}), static_cast<std::size_t>(1));
+    REQUIRE_EQ(SpeedLevel(26, {9, 26}), static_cast<std::size_t>(2));
+    REQUIRE_EQ(activity.Count(start + 5000ms, 4000, 5000), 15u);
+    REQUIRE_EQ(activity.Count(start + 7500ms, 4000, 5000), 0u);
+    activity.Reset();
+    REQUIRE_EQ(activity.Count(start + 2500ms, 4000, 5000), 0u);
+    activity.Configure(false);
+    activity.Note(start);
+    REQUIRE_EQ(activity.Count(start, 4000, 5000), 0u);
+    PlaybackPhase phase;
+    REQUIRE_EQ(phase.Update(start, 1.0), 0.0);
+    REQUIRE_EQ(phase.Update(start + 100ms, 3.0), 100.0);
+    REQUIRE_EQ(phase.Update(start + 200ms, 0.5), 400.0);
+    REQUIRE_EQ(phase.Update(start + 300ms, 1.0), 450.0);
+    REQUIRE_EQ(phase.Update(start + 300ms, 1.0, true), 0.0);
+}
