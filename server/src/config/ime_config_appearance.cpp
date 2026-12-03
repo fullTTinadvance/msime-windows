@@ -1,3 +1,4 @@
+#include "skin/interactive/animation_runtime.h"
 // 候选窗外观配置：每页候选数、字体与字号、文字颜色、布局与跟随光标、
 // 皮肤、预编辑样式、固定徽标和设置窗口保留时长。
 #include "config/ime_config_internal.h"
@@ -293,6 +294,20 @@ bool SetConfiguredCandidateWindowFixedHeight(bool enabled)
         return false;
     }
     g_candidate_window_fixed_height = enabled;
+    return true;
+}
+
+bool GetConfiguredInteractiveSkinsEnabled()
+{
+    return InteractiveSkin::Enabled();
+}
+
+bool SetConfiguredInteractiveSkinsEnabled(bool enabled)
+{
+    if (!InteractiveSkin::kCompiled ||
+        !WriteConfiguredValue("appearance", "interactive_skins", enabled ? "true" : "false"))
+        return false;
+    InteractiveSkin::SetEnabled(enabled);
     return true;
 }
 
