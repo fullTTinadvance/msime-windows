@@ -43,10 +43,15 @@ class TypingActivity
             ++bucket.count;
         last_ = now;
     }
-    std::optional<SpeedClock::time_point> LastInput()
+    long long IdleMilliseconds(SpeedClock::time_point now)
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        return active_ ? last_ : std::nullopt;
+        if (!active_)
+            return 0;
+        if (!idleBaseline_)
+            idleBaseline_ = now;
+        const auto since = last_.value_or(*idleBaseline_);
+        return now >= since ? std::chrono::duration_cast<std::chrono::milliseconds>(now - since).count() : 0;
     }
     unsigned Count(SpeedClock::time_point now, int windowMs, int idleMs)
     {
@@ -82,11 +87,13 @@ class TypingActivity
     {
         buckets_.fill(Bucket{});
         last_.reset();
+        idleBaseline_.reset();
     }
     std::mutex mutex_;
     bool active_ = false;
     std::array<Bucket, kBuckets> buckets_{};
     std::optional<SpeedClock::time_point> last_;
+    std::optional<SpeedClock::time_point> idleBaseline_;
 };
 
 inline TypingActivity &Activity()
