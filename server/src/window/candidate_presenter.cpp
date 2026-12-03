@@ -254,6 +254,7 @@ void CandidatePresenter::ApplySkin()
     fingerprint << '|' << GetConfiguredCandidatePageSize();
     // 同一个外部皮肤的 skin.toml 或图片改了，只有强制重载能看出来；带上重载代数让 D2D 也重读 manifest。
     fingerprint << '|' << GetCandidateSkinReloadRevision();
+    fingerprint << '|' << GetConfiguredInteractiveSkinsEnabled();
     // 亚克力皮肤在透明效果开关切换后要换底色和合成方式。
     fingerprint << '|' << (SystemTransparencyEnabled() ? 'T' : 't') << (backdropUnavailable_ ? 'U' : 'u');
     for (const auto &font : GetConfiguredCandidateFallbackFonts())
