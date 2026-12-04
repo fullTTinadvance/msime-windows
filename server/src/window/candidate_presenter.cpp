@@ -880,8 +880,18 @@ void CandidatePresenter::PlaceAndShow(POINT caret, float widthDip, float heightD
         scaleSource = CandidateScaleSource::Monitor;
     }
     const HalfScreenDipLimits limits = ApplyScaleToHalfScreenLimits(caret, scale);
-    widthDip = static_cast<float>(ClampWidthDipToHalfScreen(widthDip, limits));
-    heightDip = static_cast<float>(ClampHeightDipToHalfScreen(heightDip, limits));
+    if (impl_->scene.HasFreeDecorations())
+    {
+        const float workW = (std::max)(1.0f, static_cast<float>(limits.monitor.right - limits.monitor.left) / scale - 2.0f);
+        const float workH = (std::max)(1.0f, static_cast<float>(limits.monitor.bottom - limits.monitor.top) / scale - 2.0f);
+        widthDip = (std::clamp)(widthDip, 1.0f, workW);
+        heightDip = (std::clamp)(heightDip, 1.0f, workH);
+    }
+    else
+    {
+        widthDip = static_cast<float>(ClampWidthDipToHalfScreen(widthDip, limits));
+        heightDip = static_cast<float>(ClampHeightDipToHalfScreen(heightDip, limits));
+    }
     lastLayoutWidthDip_ = widthDip;
     lastLayoutHeightDip_ = heightDip;
     cardLeftDip = (std::max)(0.0f, cardLeftDip);
@@ -1094,6 +1104,29 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
     const HalfScreenDipLimits limits = ApplyScaleToHalfScreenLimits(caret, scale.scale);
     float maxW = limits.maxWidthDip > 1.0 ? static_cast<float>(limits.maxWidthDip) : 480.0f;
     const float maxH = limits.maxHeightDip > 1.0 ? static_cast<float>(limits.maxHeightDip) : 640.0f;
+    const bool decorated = impl_->scene.HasFreeDecorations();
+    const float dipScale = limits.scale > 0.0 ? static_cast<float>(limits.scale) : 1.0f;
+    const float workW = (std::max)(1.0f, static_cast<float>(limits.monitor.right - limits.monitor.left) / dipScale - 2.0f);
+    const float workH = (std::max)(1.0f, static_cast<float>(limits.monitor.bottom - limits.monitor.top) / dipScale - 2.0f);
+    auto framePad = impl_->scene.DesiredFramePadding();
+    const auto fitPadding = [](float &a, float &b, float available) {
+        const float sum = a + b;
+        if (sum > available && sum > 0.0f)
+        {
+            const float ratio = (std::max)(0.0f, available) / sum;
+            a *= ratio;
+            b *= ratio;
+        }
+    };
+    if (decorated)
+    {
+        // Preserve the existing content width budget. Decoration reserve
+        // is extra host space, rather than part of that content budget.
+        const float contentW = (std::min)(workW, (std::max)(cardMinWidthDip_, maxW - kShadowPadLeft - kShadowPadRight));
+        fitPadding(framePad.left, framePad.right, workW - contentW);
+        maxW = (std::min)(workW, contentW + framePad.left + framePad.right);
+        maxH = workH;
+    }
     // 横排固定宽度：卡片宽度钉在光标所在屏幕宽度（物理像素）的固定比例上，按本次显示的缩放换成 DIP。
     // 一行放不下的候选不换行，裁掉后回报给工作线程，由它把它们划到下一页。
     const bool fixedWidth = CandidateWindowFixedWidthActive();
@@ -1106,7 +1139,14 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         fixedCardWidthDip =
             (std::max)(cardMinWidthDip_,
                        static_cast<float>(monitorWidthPx * GetConfiguredCandidateWindowFixedWidthRatio() / dipScale));
-        maxW = fixedCardWidthDip + kShadowPadLeft + kShadowPadRight;
+        if (decorated)
+        {
+            fixedCardWidthDip = (std::min)(fixedCardWidthDip, workW);
+            fitPadding(framePad.left, framePad.right, workW - fixedCardWidthDip);
+            maxW = (std::min)(workW, fixedCardWidthDip + framePad.left + framePad.right);
+        }
+        else
+            maxW = fixedCardWidthDip + kShadowPadLeft + kShadowPadRight;
     }
     // 竖排固定高度：卡片始终保持放得下 page_size 个候选的高度，候选少的页下面留空。
     const bool fixedHeight =
@@ -1123,10 +1163,37 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
     float widthDip = 0.0f;
     float heightDip = 0.0f;
     auto layoutRoot = [&]() {
-        impl_->root->InvalidateMeasure();
-        const msimeui::SizeF measured = impl_->root->MeasureInLayout({maxW, maxH});
-        widthDip = (std::max)(measured.width, cardMinWidthDip_ + kShadowPadLeft + kShadowPadRight);
-        heightDip = (std::max)(measured.height, 36.0f);
+        if (decorated && impl_->card)
+        {
+            auto padding = framePad;
+            impl_->scene.SetLayoutFramePadding(padding);
+            impl_->card->ClearWidth();
+            impl_->root->InvalidateMeasure();
+            const auto first = impl_->root->MeasureInLayout({maxW, 1000000.0f});
+            const float horizontalPad = padding.left + padding.right;
+            widthDip = (std::min)(maxW, (std::max)(first.width, cardMinWidthDip_ + horizontalPad));
+            // Remeasure at the actual painted width before allocating height.
+            impl_->card->SetWidth((std::max)(1.0f, widthDip - horizontalPad));
+            impl_->root->InvalidateMeasure();
+            const auto natural = impl_->root->MeasureInLayout({widthDip, 1000000.0f});
+            const float contentHeight = (std::max)(0.0f, natural.height - padding.top - padding.bottom);
+            // When the monitor is small, sacrifice decoration reserve before
+            // compressing the candidate rows.
+            fitPadding(padding.top, padding.bottom, maxH - contentHeight);
+            impl_->scene.SetLayoutFramePadding(padding);
+            impl_->root->InvalidateMeasure();
+            const auto measured = impl_->root->MeasureInLayout({widthDip, 1000000.0f});
+            heightDip = (std::min)(maxH, (std::max)(measured.height, 36.0f));
+            impl_->root->InvalidateMeasure();
+            impl_->root->MeasureInLayout({widthDip, heightDip});
+        }
+        else
+        {
+            impl_->root->InvalidateMeasure();
+            const msimeui::SizeF measured = impl_->root->MeasureInLayout({maxW, maxH});
+            widthDip = (std::max)(measured.width, cardMinWidthDip_ + kShadowPadLeft + kShadowPadRight);
+            heightDip = (std::max)(measured.height, 36.0f);
+        }
         impl_->root->InvalidateArrange();
         impl_->root->ArrangeInLayout({0.0f, 0.0f, widthDip, heightDip});
     };
@@ -1187,7 +1254,9 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
             stickyCardHeightDip_ = 0.0f;
         }
         const msimeui::RectF natural = impl_->card->GetBounds();
-        const float maxCardWidthDip = (std::max)(cardMinWidthDip_, maxW - kShadowPadLeft - kShadowPadRight);
+        const float maxCardWidthDip = decorated
+            ? (std::max)(1.0f, maxW - framePad.left - framePad.right)
+            : (std::max)(cardMinWidthDip_, maxW - kShadowPadLeft - kShadowPadRight);
         // fit_content 的卡片严格跟随文字宽度，只保留高度的只增不减。
         // 固定宽度的卡片本来就是定宽，不用再撑。
         stickyCardWidthDip_ = fitContent_ || fixedWidth
