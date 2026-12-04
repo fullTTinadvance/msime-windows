@@ -1,5 +1,7 @@
 #pragma once
 
+#include "skin/interactive/progression_types.h"
+
 #include <cstddef>
 #include <filesystem>
 #include <map>
@@ -283,6 +285,7 @@ struct Package
     std::string version;
     std::string author;
     std::string description;
+    std::optional<InteractiveSkin::ProgressionProfile> progression;
     // 渲染用的本地基底；共享基底在 Load 中转为 Fluent，并补齐缺省配色与有效 themes。
     std::string base = "fluent";
     std::vector<std::string> layouts;
