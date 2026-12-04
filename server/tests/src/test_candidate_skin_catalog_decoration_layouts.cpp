@@ -683,3 +683,79 @@ TEST_CASE(schedule_runtime_uses_first_match_and_restarts_on_rule_change)
         REQUIRE(!dec.Resolve(t + 64s, true));
     }
 }
+
+
+TEST_CASE(typing_speed_interrupt_repeats_extend_without_rewind)
+{
+    using namespace InteractiveSkin;
+    using namespace std::chrono_literals;
+    struct Restore
+    {
+        ~Restore() { ConfigureKeys({}); ConfigureSpeed(false); SetEnabled(true); }
+    } restore;
+    SetEnabled(true);
+    ConfigureKeys({8, 13});
+    ConfigureSpeed(true);
+    DecorationAnimation dec;
+    dec.speedPaths = {L"dance"};
+    dec.speedRates = {1.0};
+    dec.speedInterrupts = {{{8}, L"delete", 500}, {{13}, L"enter", 500, true}};
+    const auto t = Clock::time_point{} + 100s;
+    if constexpr (kCompiled)
+    {
+        DecorationKeyEvents::Active().Note(8, t);
+        REQUIRE_EQ(dec.Resolve(t, true)->epoch, t);
+        for (int i = 1; i <= 20; ++i)
+        {
+            const auto now = t + i * 80ms;
+            DecorationKeyEvents::Active().Note(8, now);
+            const auto frame = dec.Resolve(now, true);
+            REQUIRE_EQ(*frame->path, std::wstring(L"delete"));
+            REQUIRE_EQ(frame->epoch, t);
+        }
+        REQUIRE_EQ(*dec.Resolve(t + 2099ms, true)->path, std::wstring(L"delete"));
+        REQUIRE_EQ(*dec.Resolve(t + 2100ms, true)->path, std::wstring(L"dance"));
+        DecorationKeyEvents::Active().Note(8, t + 2200ms);
+        REQUIRE_EQ(dec.Resolve(t + 2200ms, true)->epoch, t + 2200ms);
+        DecorationKeyEvents::Active().Note(13, t + 2300ms);
+        REQUIRE_EQ(*dec.Resolve(t + 2300ms, true)->path, std::wstring(L"enter"));
+        REQUIRE_EQ(dec.Resolve(t + 2300ms, true)->epoch, t + 2300ms);
+        DecorationKeyEvents::Active().Note(13, t + 2400ms);
+        REQUIRE_EQ(dec.Resolve(t + 2400ms, true)->epoch, t + 2400ms);
+        ResetKeys();
+        REQUIRE_EQ(*dec.Resolve(t + 2450ms, true)->path, std::wstring(L"dance"));
+        DecorationKeyEvents::Active().Note(8, t + 2500ms);
+        REQUIRE_EQ(dec.Resolve(t + 2500ms, true)->epoch, t + 2500ms);
+        // A fresh event after a full inactive interval restarts, even if no
+        // frame was rendered during that interval.
+        DecorationKeyEvents::Active().Note(8, t + 3200ms);
+        REQUIRE_EQ(dec.Resolve(t + 3200ms, true)->epoch, t + 3200ms);
+    }
+}
+
+TEST_CASE(candidate_skin_catalog_interrupt_repeat_policy)
+{
+    const std::string head = R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[candidate_window.decorations.animation]
+mode = "typing_speed"
+window_ms = 4000
+idle_reset_ms = 5000
+thresholds = [9]
+rates = [1.0, 1.5]
+)";
+    const auto root = WriteSkin(L"repeat-policy", head +
+        "interrupts = [{key=\"BACKSPACE\", image=\"assets/other.png\", duration_ms=500},"
+        "{key=\"ENTER\", image=\"assets/other.png\", duration_ms=500, repeat=\"restart\"}]\n");
+    std::string error;
+    const auto package = CandidateSkinCatalog::Load(root, "art", &error);
+    REQUIRE(package.has_value());
+    REQUIRE(!package->freeDecorations[0].speedInterrupts[0].restartOnRepeat);
+    REQUIRE(package->freeDecorations[0].speedInterrupts[1].restartOnRepeat);
+    RemoveSkin(root);
+    REQUIRE(LoadFails(L"repeat-invalid", head +
+        "interrupts = [{key=\"BACKSPACE\", image=\"assets/other.png\", duration_ms=500, repeat=\"unknown\"}]\n"));
+}
