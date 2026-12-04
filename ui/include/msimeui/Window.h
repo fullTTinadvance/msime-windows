@@ -48,6 +48,9 @@ class Window
     void InvalidateArrange(Visual *source);
     void Relayout();
     void FocusVisual(Visual *visual);
+    // Called before a live container removes a subtree. Drop cached input and
+    // layout targets while their parent chains are still valid.
+    void ForgetVisualSubtree(Visual *subtree);
     void SetWindowStyle(DWORD style, DWORD extendedStyle = 0);
     void SetDragRegionHeight(float height);
     void SetRoundedCorners(bool enabled);
