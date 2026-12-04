@@ -1354,6 +1354,164 @@ bool Supports(const Package &package, const std::string &layout, const std::stri
            std::find(package.themes.begin(), package.themes.end(), theme) != package.themes.end();
 }
 
+namespace
+{
+std::filesystem::path UserSkinSettingsPath(const std::filesystem::path &skinsRoot, const Package &package)
+{
+    if (!IsSafeId(package.id) || IsBuiltIn(package.id))
+        return {};
+    return skinsRoot.parent_path() / L"skin-settings" / std::filesystem::u8path(package.id + ".toml");
+}
+
+bool ValidRole(const FreeDecoration &dec, const std::string &role)
+{
+    if (role == "auto")
+        return true;
+    if (role == "random")
+        return dec.roleOptions.size() > 1 && dec.speedRates.empty() && dec.triggerKeys.empty();
+    return std::any_of(dec.roleOptions.begin(), dec.roleOptions.end(),
+                       [&](const auto &option) { return option.id == role; });
+}
+} // namespace
+
+UserSkinSettings LoadUserSettings(const std::filesystem::path &skinsRoot, const Package &package)
+{
+    UserSkinSettings settings;
+    const auto path = UserSkinSettingsPath(skinsRoot, package);
+    if (path.empty())
+        return settings;
+    try
+    {
+        const auto parsed = ParseManifest(path);
+        if (!parsed)
+            return settings;
+        if (package.allowDecorationScale)
+        {
+            const auto value = (*parsed)["scale_percent"].value<int64_t>();
+            if (value && *value >= 50 && *value <= 200)
+                settings.scalePercent = static_cast<int>(*value);
+        }
+        if (const auto *roles = (*parsed)["roles"].as_table())
+            for (const auto &dec : package.freeDecorations)
+            {
+                if (dec.settingsId.empty() || dec.roleOptions.empty())
+                    continue;
+                const auto *node = roles->get(dec.settingsId);
+                const auto value = node ? node->value<std::string>() : std::nullopt;
+                if (value && ValidRole(dec, *value) && *value != "auto")
+                    settings.roles[dec.settingsId] = *value;
+            }
+    }
+    catch (...)
+    {
+        return UserSkinSettings{};
+    }
+    return settings;
+}
+
+bool SaveUserSettings(const std::filesystem::path &skinsRoot, const Package &package,
+                      const UserSkinSettings &settings)
+{
+    const auto path = UserSkinSettingsPath(skinsRoot, package);
+    if (path.empty() || settings.scalePercent < 50 || settings.scalePercent > 200)
+        return false;
+    try
+    {
+        toml::table data;
+        data.insert("scale_percent", package.allowDecorationScale ? settings.scalePercent : 100);
+        toml::table roles;
+        for (const auto &dec : package.freeDecorations)
+        {
+            const auto it = settings.roles.find(dec.settingsId);
+            if (!dec.settingsId.empty() && !dec.roleOptions.empty() &&
+                it != settings.roles.end() && it->second != "auto" && ValidRole(dec, it->second))
+                roles.insert(dec.settingsId, it->second);
+        }
+        data.insert("roles", std::move(roles));
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec)
+            return false;
+        auto temp = path;
+        temp += L".tmp";
+        {
+            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+            if (!out)
+                return false;
+            out << data << '\n';
+            out.close();
+            if (!out)
+            {
+                std::filesystem::remove(temp, ec);
+                return false;
+            }
+        }
+        std::filesystem::rename(temp, path, ec);
+        if (ec)
+        {
+            std::filesystem::remove(temp, ec);
+            return false;
+        }
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+void ApplyUserSettings(Package &package, const UserSkinSettings &settings)
+{
+    if (package.allowDecorationScale && settings.scalePercent >= 50 && settings.scalePercent <= 200)
+    {
+        const double scale = settings.scalePercent / 100.0;
+        for (auto &dec : package.freeDecorations)
+        {
+            dec.widthDip *= scale;
+            dec.heightDip *= scale;
+            dec.offsetXDip *= scale;
+            dec.offsetYDip *= scale;
+        }
+        for (auto *insets : {&package.outerInsetsDip, &package.outerInsetsDipHorizontal, &package.outerInsetsDipVertical})
+            if (*insets)
+            {
+                (*insets)->top *= scale;
+                (*insets)->right *= scale;
+                (*insets)->bottom *= scale;
+                (*insets)->left *= scale;
+            }
+    }
+    for (auto &dec : package.freeDecorations)
+    {
+        if (dec.settingsId.empty() || dec.roleOptions.empty())
+            continue;
+        const auto it = settings.roles.find(dec.settingsId);
+        if (it == settings.roles.end() || it->second == "auto" || !ValidRole(dec, it->second))
+            continue;
+        if (it->second == "random")
+        {
+            dec.image = dec.roleOptions.front().image;
+            dec.animationImages.clear();
+            for (const auto &option : dec.roleOptions)
+                if (option.image != dec.image &&
+                    std::find(dec.animationImages.begin(), dec.animationImages.end(), option.image) == dec.animationImages.end())
+                    dec.animationImages.push_back(option.image);
+            dec.animationRandom = true;
+            dec.timeRules.clear();
+            continue;
+        }
+        const auto option = std::find_if(dec.roleOptions.begin(), dec.roleOptions.end(),
+            [&](const auto &entry) { return entry.id == it->second; });
+        if (option != dec.roleOptions.end())
+        {
+            dec.image = option->image;
+            dec.animationImages.clear();
+            if (dec.speedRates.empty())
+                dec.timeRules.clear();
+        }
+    }
+}
+
 std::optional<Package> LoadSupported(const std::filesystem::path &skinsRoot, const std::string &id,
                                      const std::string &layout, const std::string &theme)
 {
@@ -1362,6 +1520,8 @@ std::optional<Package> LoadSupported(const std::filesystem::path &skinsRoot, con
     {
         return std::nullopt;
     }
+    if (package)
+        ApplyUserSettings(*package, LoadUserSettings(skinsRoot, *package));
     return package;
 }
 
@@ -1416,6 +1576,17 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
         if (schemaVersion >= 2 && !IsCanvasBase(package.base))
         {
             package.schemaVersion = 1;
+        }
+        if (const auto *node = root.get("interactive_settings"))
+        {
+            const auto *table = node->as_table();
+            std::optional<bool> scale;
+            if (!table || !ReadOptionalBool(*table, "allow_scale", scale))
+            {
+                SetError(error, "invalid interactive_settings.allow_scale");
+                return std::nullopt;
+            }
+            package.allowDecorationScale = scale.value_or(false) && package.schemaVersion >= 2;
         }
         const auto *supports = root["supports"].as_table();
         if (!supports || !ReadEnumArray(*supports, "layouts", {"horizontal", "vertical"}, package.layouts) ||
@@ -1700,6 +1871,37 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                         SetError(error, "candidate_window.decorations.image 无效（需为 .png、.apng、.gif 或 .webp）");
                         return std::nullopt;
                     }
+                    if (const auto *optionsNode = decTable->get("role_options"))
+                    {
+                        const auto *options = optionsNode->as_array();
+                        if (!options || options->empty() || options->size() > 32 ||
+                            !ReadString(*decTable, "settings_id", dec.settingsId, 64, true) ||
+                            !IsSafeId(dec.settingsId) ||
+                            !ReadString(*decTable, "settings_label", dec.settingsLabel, 80, true) ||
+                            std::any_of(package.freeDecorations.begin(), package.freeDecorations.end(),
+                                [&](const auto &other) { return other.settingsId == dec.settingsId; }))
+                        {
+                            SetError(error, "invalid or duplicate decoration role settings ID");
+                            return std::nullopt;
+                        }
+                        for (const auto &node : *options)
+                        {
+                            const auto *entry = node.as_table();
+                            FreeDecoration::RoleOption option;
+                            if (!entry || !ReadString(*entry, "id", option.id, 64, true) ||
+                                !IsSafeId(option.id) || option.id == "auto" || option.id == "random" ||
+                                !ReadString(*entry, "label", option.label, 80, true) ||
+                                !ReadString(*entry, "image", option.image, 256, true) ||
+                                !IsSafeRelativeResource(option.image) || !IsAnimatableImagePath(option.image) ||
+                                std::any_of(dec.roleOptions.begin(), dec.roleOptions.end(),
+                                    [&](const auto &other) { return other.id == option.id; }))
+                            {
+                                SetError(error, "invalid or duplicate decoration role option");
+                                return std::nullopt;
+                            }
+                            dec.roleOptions.push_back(std::move(option));
+                        }
+                    }
                     if (decTable->contains("anchor") &&
                         !ReadEnum(*decTable, "anchor",
                                   {"top-left", "top-right", "bottom-left", "bottom-right", "left", "right", "top",
@@ -1964,6 +2166,11 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                             dec.animationMaxMs = static_cast<int>(maxMs);
                         }
                     }
+                    if (!dec.roleOptions.empty() && !dec.speedImages.empty())
+                    {
+                        SetError(error, "role_options cannot replace a typing_speed level_images decoration");
+                        return std::nullopt;
+                    }
                     package.freeDecorations.push_back(dec);
                 }
             }
@@ -2034,6 +2241,14 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             {
                 SetError(error, "missing decoration trigger_image");
                 return std::nullopt;
+            }
+            for (const auto &option : dec.roleOptions)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(option.image), ec))
+                {
+                    SetError(error, "missing role option image");
+                    return std::nullopt;
+                }
             }
             for (const auto &rule : dec.timeRules)
             {
