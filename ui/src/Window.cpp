@@ -436,6 +436,31 @@ void Window::Relayout()
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void Window::ForgetVisualSubtree(Visual *subtree)
+{
+    if (!subtree)
+        return;
+    const auto within = [subtree](Visual *visual) {
+        for (; visual; visual = visual->GetParentVisual())
+            if (visual == subtree)
+                return true;
+        return false;
+    };
+    // A settings snapshot may arrive between mouse-down and mouse-up. Do not
+    // dispatch the release to a control that has just been removed.
+    const bool release = within(capturedVisual_);
+    if (release)
+        capturedVisual_ = nullptr;
+    if (within(hoveredVisual_))
+        hoveredVisual_ = nullptr;
+    if (within(focusedVisual_))
+        focusedVisual_ = nullptr;
+    if (scene_)
+        scene_->InvalidateMeasure();
+    if (release && hwnd_ && GetCapture() == hwnd_)
+        ReleaseCapture();
+}
+
 void Window::SetScene(std::unique_ptr<Scene> scene)
 {
     // The cached targets point into the outgoing scene's visual tree, which is destroyed by the assignment below, so
