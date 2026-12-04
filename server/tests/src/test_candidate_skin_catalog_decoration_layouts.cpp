@@ -1,3 +1,4 @@
+#include "window/candidate_decoration_layout_budget.h"
 #include "tests/includes/test_framework.h"
 
 #include "skin/candidate_skin_catalog.h"
@@ -851,4 +852,23 @@ TEST_CASE(candidate_skin_user_role_speed_rates_preserve_special_actions)
     REQUIRE_EQ(p.freeDecorations[0].speedRates, std::vector<double>({1.0, 2.0, 3.5}));
     REQUIRE_EQ(p.freeDecorations[0].speedInterrupts.size(), static_cast<std::size_t>(1));
     REQUIRE_EQ(p.freeDecorations[0].timeRules.size(), static_cast<std::size_t>(1));
+}
+
+
+TEST_CASE(candidate_decoration_budget_keeps_content_width_and_limits_reserve)
+{
+    using namespace CandidateDecorationLayout;
+    REQUIRE_EQ(ContentWidth(960.0f, 64.0f, 180.0f, 1918.0f), 896.0f);
+    REQUIRE_EQ(ContentWidth(300.0f, 64.0f, 180.0f, 220.0f), 220.0f);
+    float left = 232.0f, right = 300.0f;
+    FitPadding(left, right, 1022.0f);
+    REQUIRE_EQ(left, 232.0f);
+    REQUIRE_EQ(right, 300.0f);
+    float top = 320.0f, bottom = 80.0f;
+    FitPadding(top, bottom, 200.0f);
+    REQUIRE_EQ(top, 160.0f);
+    REQUIRE_EQ(bottom, 40.0f);
+    FitPadding(top, bottom, -10.0f);
+    REQUIRE_EQ(top, 0.0f);
+    REQUIRE_EQ(bottom, 0.0f);
 }
