@@ -3,6 +3,7 @@
 #include "skin/candidate_skin_catalog.h"
 
 #include <algorithm>
+#include <set>
 
 // partials/skin.html + modules/skin.ts + styles/modules/skin.css.
 namespace native_settings
@@ -655,7 +656,9 @@ void SkinPage::RebuildInteractiveSettings()
     const auto loaded = CandidateSkinCatalog::Load(root, id);
     if (loaded && (loaded->allowDecorationScale ||
         std::any_of(loaded->freeDecorations.begin(), loaded->freeDecorations.end(),
-                    [](const auto &dec) { return !dec.roleOptions.empty(); })))
+                    [](const auto &dec) { return !dec.roleOptions.empty() ||
+                        std::any_of(dec.timeRules.begin(), dec.timeRules.end(),
+                            [](const auto &rule) { return !rule.settingsId.empty(); }); })))
     {
         auto package = std::make_shared<CandidateSkinCatalog::Package>(*loaded);
         const auto settings = CandidateSkinCatalog::LoadUserSettings(root, *package);
@@ -715,6 +718,87 @@ void SkinPage::RebuildInteractiveSettings()
             for (const auto &option : dec.roleOptions)
                 add(option.id, Widen(option.label));
             column->Add(row);
+        }
+        std::set<std::string> timeGroups;
+        const auto formatTime = [](int minute) {
+            const int h = minute / 60, m = minute % 60;
+            return (h < 10 ? std::wstring(L"0") : std::wstring()) + std::to_wstring(h) +
+                L":" + (m < 10 ? std::wstring(L"0") : std::wstring()) + std::to_wstring(m);
+        };
+        const auto parseTime = [](const std::wstring &text, bool end) -> std::optional<int> {
+            if (text.size() != 5 || text[2] != L':')
+                return std::nullopt;
+            for (const auto i : {0, 1, 3, 4})
+                if (text[i] < L'0' || text[i] > L'9')
+                    return std::nullopt;
+            const int h = 10 * (text[0] - L'0') + text[1] - L'0';
+            const int m = 10 * (text[3] - L'0') + text[4] - L'0';
+            if (m >= 60 || h > 24 || (h == 24 && (!end || m != 0)))
+                return std::nullopt;
+            return h * 60 + m;
+        };
+        const auto parseIdle = [](const std::wstring &text) -> std::optional<int> {
+            if (text.empty() || text.size() > 5)
+                return std::nullopt;
+            int seconds = 0;
+            for (const auto ch : text)
+            {
+                if (ch < L'0' || ch > L'9')
+                    return std::nullopt;
+                seconds = seconds * 10 + ch - L'0';
+            }
+            if (seconds > 86400)
+                return std::nullopt;
+            return seconds * 1000;
+        };
+        auto timeColumn = std::make_shared<Column>(8.0f);
+        for (const auto &dec : package->freeDecorations)
+            for (const auto &rule : dec.timeRules)
+            {
+                if (rule.settingsId.empty() || !timeGroups.insert(rule.settingsId).second)
+                    continue;
+                CandidateSkinCatalog::UserSkinSettings::TimeOverride state{
+                    rule.startMinute, rule.endMinute, rule.idleMs, true};
+                if (const auto it = settings.times.find(rule.settingsId); it != settings.times.end())
+                    state = it->second;
+                auto row = std::make_shared<Row>(6.0f);
+                row->SetWrap(true, 6.0f);
+                auto enabled = std::make_shared<ToggleSwitch>(state.enabled);
+                auto start = std::make_shared<TextField>(TextField::Options{});
+                auto end = std::make_shared<TextField>(TextField::Options{});
+                auto idle = std::make_shared<TextField>(TextField::Options{});
+                start->SetText(formatTime(state.startMinute));
+                end->SetText(formatTime(state.endMinute));
+                idle->SetText(std::to_wstring(state.idleMs / 1000));
+                auto apply = std::make_shared<PillButton>(L"保存", 30.0f);
+                const auto group = rule.settingsId;
+                apply->SetOnClick([save, group, enabled, start, end, idle, parseTime, parseIdle]() {
+                    const auto a = parseTime(start->GetText(), false);
+                    const auto b = parseTime(end->GetText(), true);
+                    const auto c = parseIdle(idle->GetText());
+                    if (!a || !b || !c || *a == *b)
+                    {
+                        MessageBoxW(nullptr, L"请使用 HH:mm 格式，起止时间不能相同，空闲秒数为 0–86400。",
+                                    L"皮肤时间设置", MB_OK | MB_ICONWARNING);
+                        return;
+                    }
+                    const CandidateSkinCatalog::UserSkinSettings::TimeOverride next{*a, *b, *c, enabled->IsChecked()};
+                    save([group, next](auto &settings) { settings.times[group] = next; });
+                });
+                timeColumn->Add(std::make_shared<Label>(Widen(rule.settingsLabel), BodyStyle()));
+                row->Add(enabled);
+                row->Add(start, 1.0f);
+                row->Add(MakeCaption(L"至"));
+                row->Add(end, 1.0f);
+                row->Add(MakeCaption(L"空闲秒"));
+                row->Add(idle, 1.0f);
+                row->Add(apply);
+                timeColumn->Add(row);
+            }
+        if (!timeGroups.empty())
+        {
+            column->Add(MakeDescription(L"时间规则：每行单独保存；跨午夜可用 21:00 至 08:00。重叠时按皮肤原有优先级取第一条，未命中则恢复默认。"));
+            column->Add(timeColumn);
         }
         auto reset = std::make_shared<PillButton>(L"恢复皮肤默认设置", 30.0f);
         reset->SetOnClick([save]() { save([](auto &state) { state = CandidateSkinCatalog::UserSkinSettings{}; }); });
