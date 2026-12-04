@@ -1363,6 +1363,13 @@ std::filesystem::path UserSkinSettingsPath(const std::filesystem::path &skinsRoo
     return skinsRoot.parent_path() / L"skin-settings" / std::filesystem::u8path(package.id + ".toml");
 }
 
+bool ValidTimeOverride(const UserSkinSettings::TimeOverride &rule)
+{
+    return rule.startMinute >= 0 && rule.startMinute < 1440 &&
+           rule.endMinute >= 0 && rule.endMinute <= 1440 &&
+           rule.startMinute != rule.endMinute && rule.idleMs >= 0 && rule.idleMs <= 86400000;
+}
+
 bool ValidRole(const FreeDecoration &dec, const std::string &role)
 {
     if (role == "auto")
@@ -1401,6 +1408,29 @@ UserSkinSettings LoadUserSettings(const std::filesystem::path &skinsRoot, const 
                 if (value && ValidRole(dec, *value) && *value != "auto")
                     settings.roles[dec.settingsId] = *value;
             }
+        if (const auto *times = (*parsed)["times"].as_table())
+            for (const auto &dec : package.freeDecorations)
+                for (const auto &rule : dec.timeRules)
+                {
+                    if (rule.settingsId.empty())
+                        continue;
+                    const auto *node = times->get(rule.settingsId);
+                    const auto *table = node ? node->as_table() : nullptr;
+                    if (!table)
+                        continue;
+                    const auto start = (*table)["start_minute"].value<int64_t>();
+                    const auto end = (*table)["end_minute"].value<int64_t>();
+                    const auto idle = (*table)["idle_ms"].value<int64_t>();
+                    const auto enabled = (*table)["enabled"].value<bool>();
+                    if (start && end && idle && enabled && *start >= 0 && *start < 1440 &&
+                        *end >= 0 && *end <= 1440 && *idle >= 0 && *idle <= 86400000)
+                    {
+                        UserSkinSettings::TimeOverride value{static_cast<int>(*start), static_cast<int>(*end),
+                            static_cast<int>(*idle), *enabled};
+                        if (ValidTimeOverride(value))
+                            settings.times[rule.settingsId] = value;
+                    }
+                }
     }
     catch (...)
     {
@@ -1428,6 +1458,25 @@ bool SaveUserSettings(const std::filesystem::path &skinsRoot, const Package &pac
                 roles.insert(dec.settingsId, it->second);
         }
         data.insert("roles", std::move(roles));
+        toml::table times;
+        for (const auto &dec : package.freeDecorations)
+            for (const auto &rule : dec.timeRules)
+            {
+                if (rule.settingsId.empty() || times.contains(rule.settingsId))
+                    continue;
+                const auto it = settings.times.find(rule.settingsId);
+                if (it == settings.times.end())
+                    continue;
+                if (!ValidTimeOverride(it->second))
+                    return false;
+                toml::table value;
+                value.insert("start_minute", it->second.startMinute);
+                value.insert("end_minute", it->second.endMinute);
+                value.insert("idle_ms", it->second.idleMs);
+                value.insert("enabled", it->second.enabled);
+                times.insert(rule.settingsId, std::move(value));
+            }
+        data.insert("times", std::move(times));
         std::error_code ec;
         std::filesystem::create_directories(path.parent_path(), ec);
         if (ec)
@@ -1483,6 +1532,15 @@ void ApplyUserSettings(Package &package, const UserSkinSettings &settings)
     }
     for (auto &dec : package.freeDecorations)
     {
+        dec.timeRules.erase(std::remove_if(dec.timeRules.begin(), dec.timeRules.end(), [&](auto &rule) {
+            const auto it = settings.times.find(rule.settingsId);
+            if (rule.settingsId.empty() || it == settings.times.end() || !ValidTimeOverride(it->second))
+                return false;
+            rule.startMinute = it->second.startMinute;
+            rule.endMinute = it->second.endMinute;
+            rule.idleMs = it->second.idleMs;
+            return !it->second.enabled;
+        }), dec.timeRules.end());
         if (dec.settingsId.empty() || dec.roleOptions.empty())
             continue;
         const auto it = settings.roles.find(dec.settingsId);
@@ -1524,7 +1582,8 @@ std::optional<Package> LoadSupported(const std::filesystem::path &skinsRoot, con
     }
     if constexpr (DecorationKeyEvents::kCompiled)
         if (package && (package->allowDecorationScale || std::any_of(package->freeDecorations.begin(), package->freeDecorations.end(),
-                [](const auto &dec) { return !dec.roleOptions.empty(); })))
+                [](const auto &dec) { return !dec.roleOptions.empty() ||
+                    std::any_of(dec.timeRules.begin(), dec.timeRules.end(), [](const auto &rule) { return !rule.settingsId.empty(); }); })))
             ApplyUserSettings(*package, LoadUserSettings(skinsRoot, *package));
     return package;
 }
@@ -2010,6 +2069,29 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                                 rule.startMinute = static_cast<int>(start->get());
                                 rule.endMinute = static_cast<int>(end->get());
                                 rule.idleMs = idle ? static_cast<int>(idle->get()) : 0;
+                                if (table->contains("settings_id") || table->contains("settings_label"))
+                                {
+                                    if (!ReadString(*table, "settings_id", rule.settingsId, 64, true) ||
+                                        !IsSafeId(rule.settingsId) ||
+                                        !ReadString(*table, "settings_label", rule.settingsLabel, 80, true))
+                                    {
+                                        SetError(error, "invalid time rule settings group");
+                                        return std::nullopt;
+                                    }
+                                    const auto conflicts = [&](const auto &other) {
+                                        return other.settingsId == rule.settingsId &&
+                                            (other.startMinute != rule.startMinute || other.endMinute != rule.endMinute ||
+                                             other.idleMs != rule.idleMs || other.settingsLabel != rule.settingsLabel);
+                                    };
+                                    if (std::any_of(dec.timeRules.begin(), dec.timeRules.end(),
+                                            [&](const auto &other) { return other.settingsId == rule.settingsId; }) ||
+                                        std::any_of(package.freeDecorations.begin(), package.freeDecorations.end(),
+                                            [&](const auto &other) { return std::any_of(other.timeRules.begin(), other.timeRules.end(), conflicts); }))
+                                    {
+                                        SetError(error, "duplicate or inconsistent time rule settings group");
+                                        return std::nullopt;
+                                    }
+                                }
                                 dec.timeRules.push_back(std::move(rule));
                             }
                         }
