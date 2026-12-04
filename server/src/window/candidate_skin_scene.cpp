@@ -105,7 +105,7 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
                 for (const auto &image : dec.speedImages)
                     item.animation.speedPaths.push_back(packageRoot + Widen(image));
                 for (const auto &interrupt : dec.speedInterrupts)
-                    item.animation.speedInterrupts.push_back({{interrupt.key}, packageRoot + Widen(interrupt.image), interrupt.durationMs});
+                    item.animation.speedInterrupts.push_back({{interrupt.key}, packageRoot + Widen(interrupt.image), interrupt.durationMs, interrupt.restartOnRepeat});
             }
             item.animation.triggerKeys = dec.triggerKeys;
             if (!dec.triggerImage.empty())
