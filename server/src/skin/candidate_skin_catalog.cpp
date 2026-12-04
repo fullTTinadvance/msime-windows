@@ -1532,14 +1532,20 @@ void ApplyUserSettings(Package &package, const UserSkinSettings &settings)
     }
     for (auto &dec : package.freeDecorations)
     {
-        dec.timeRules.erase(std::remove_if(dec.timeRules.begin(), dec.timeRules.end(), [&](auto &rule) {
+        for (auto &rule : dec.timeRules)
+        {
             const auto it = settings.times.find(rule.settingsId);
-            if (rule.settingsId.empty() || it == settings.times.end() || !ValidTimeOverride(it->second))
-                return false;
-            rule.startMinute = it->second.startMinute;
-            rule.endMinute = it->second.endMinute;
-            rule.idleMs = it->second.idleMs;
-            return !it->second.enabled;
+            if (!rule.settingsId.empty() && it != settings.times.end() && ValidTimeOverride(it->second))
+            {
+                rule.startMinute = it->second.startMinute;
+                rule.endMinute = it->second.endMinute;
+                rule.idleMs = it->second.idleMs;
+            }
+        }
+        dec.timeRules.erase(std::remove_if(dec.timeRules.begin(), dec.timeRules.end(), [&](const auto &rule) {
+            const auto it = settings.times.find(rule.settingsId);
+            return !rule.settingsId.empty() && it != settings.times.end() &&
+                   ValidTimeOverride(it->second) && !it->second.enabled;
         }), dec.timeRules.end());
         if (dec.settingsId.empty() || dec.roleOptions.empty())
             continue;
