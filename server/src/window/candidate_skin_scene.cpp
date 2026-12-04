@@ -953,6 +953,8 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
                 for (const auto &interrupt : dec.speedInterrupts)
                     boundKeys.push_back(interrupt.key);
             }
+        InteractiveSkin::SelectedProgression().Set(
+            InteractiveSkin::Enabled() && package ? package->progression : std::nullopt);
         InteractiveSkin::ConfigureKeys(boundKeys);
         InteractiveSkin::ConfigureSpeed(usesSpeed && InteractiveSkin::Enabled());
         skinOverlayBack_->SetItems(OverlayItems(layers.below, packageRoot));
