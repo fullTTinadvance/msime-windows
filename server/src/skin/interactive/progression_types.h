@@ -48,11 +48,9 @@ class ProgressionSelection
         std::lock_guard<std::mutex> lock(mutex_);
         profile_ = std::move(profile);
     }
-    std::optional<ProgressionProfile> ForSkin(const std::string &skinId)
+    std::optional<ProgressionProfile> Snapshot()
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!profile_ || profile_->skinId != skinId)
-            return std::nullopt;
         return profile_;
     }
   private:
