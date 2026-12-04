@@ -1505,6 +1505,8 @@ void ApplyUserSettings(Package &package, const UserSkinSettings &settings)
         if (option != dec.roleOptions.end())
         {
             dec.image = option->image;
+            if (!option->rates.empty())
+                dec.speedRates = option->rates;
             dec.animationImages.clear();
             if (dec.speedRates.empty())
                 dec.timeRules.clear();
@@ -1520,8 +1522,10 @@ std::optional<Package> LoadSupported(const std::filesystem::path &skinsRoot, con
     {
         return std::nullopt;
     }
-    if (package)
-        ApplyUserSettings(*package, LoadUserSettings(skinsRoot, *package));
+    if constexpr (DecorationKeyEvents::kCompiled)
+        if (package && (package->allowDecorationScale || std::any_of(package->freeDecorations.begin(), package->freeDecorations.end(),
+                [](const auto &dec) { return !dec.roleOptions.empty(); })))
+            ApplyUserSettings(*package, LoadUserSettings(skinsRoot, *package));
     return package;
 }
 
@@ -1899,6 +1903,25 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                                 SetError(error, "invalid or duplicate decoration role option");
                                 return std::nullopt;
                             }
+                            if (const auto *ratesNode = entry->get("rates"))
+                            {
+                                const auto *rates = ratesNode->as_array();
+                                if (!rates || rates->empty() || rates->size() > 8)
+                                {
+                                    SetError(error, "invalid role option rates");
+                                    return std::nullopt;
+                                }
+                                for (const auto &node : *rates)
+                                {
+                                    const auto rate = node.value<double>();
+                                    if (!rate || !(*rate >= 0.25 && *rate <= 4.0))
+                                    {
+                                        SetError(error, "role option rates must be between 0.25 and 4");
+                                        return std::nullopt;
+                                    }
+                                    option.rates.push_back(*rate);
+                                }
+                            }
                             dec.roleOptions.push_back(std::move(option));
                         }
                     }
@@ -2166,6 +2189,12 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                             dec.animationMaxMs = static_cast<int>(maxMs);
                         }
                     }
+                    for (const auto &option : dec.roleOptions)
+                        if (!option.rates.empty() && option.rates.size() != dec.speedRates.size())
+                        {
+                            SetError(error, "role option rates must match typing_speed level count");
+                            return std::nullopt;
+                        }
                     if (!dec.roleOptions.empty() && !dec.speedImages.empty())
                     {
                         SetError(error, "role_options cannot replace a typing_speed level_images decoration");
