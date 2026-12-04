@@ -1402,6 +1402,56 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             SetError(error, "manifest 的基本信息无效");
             return std::nullopt;
         }
+        if (const auto *node = root.get("progression"))
+        {
+            const auto *table = node->as_table();
+            if (!table)
+            {
+                SetError(error, "progression must be a table");
+                return std::nullopt;
+            }
+            InteractiveSkin::ProgressionProfile profile;
+            profile.skinId = package.id;
+            const auto *ratio = (*table)["characters_per_credit"].as_integer();
+            const auto *offers = (*table)["offers"].as_array();
+            std::string counting = "readable";
+            if (!ratio || ratio->get() < 1 || ratio->get() > 100000 ||
+                !ReadEnum(*table, "count", {"readable", "all"}, counting) ||
+                !offers || offers->empty() || offers->size() > 64)
+            {
+                SetError(error, "invalid progression credit ratio, count or offers");
+                return std::nullopt;
+            }
+            profile.charactersPerCredit = static_cast<int>(ratio->get());
+            profile.readableOnly = counting == "readable";
+            for (const auto &offerNode : *offers)
+            {
+                const auto *entry = offerNode.as_table();
+                InteractiveSkin::UnlockOffer offer;
+                if (!entry || !ReadString(*entry, "id", offer.id, 64, true) ||
+                    !InteractiveSkin::ValidProgressId(offer.id) ||
+                    !ReadString(*entry, "label", offer.label, 80, true) ||
+                    std::any_of(profile.offers.begin(), profile.offers.end(),
+                        [&](const auto &other) { return other.id == offer.id; }))
+                {
+                    SetError(error, "invalid or duplicate progression offer");
+                    return std::nullopt;
+                }
+                const auto *cost = (*entry)["cost"].as_integer();
+                const auto *durationNode = entry->get("duration_seconds");
+                const auto *duration = durationNode ? durationNode->as_integer() : nullptr;
+                if (!cost || cost->get() < 1 || cost->get() > InteractiveSkin::kMaxCredit ||
+                    (durationNode && (!duration || duration->get() < 0 || duration->get() > 31536000)))
+                {
+                    SetError(error, "invalid progression offer cost or duration");
+                    return std::nullopt;
+                }
+                offer.cost = cost->get();
+                offer.durationSeconds = duration ? duration->get() : 0;
+                profile.offers.push_back(std::move(offer));
+            }
+            package.progression = std::move(profile);
+        }
         // canvas 没有自己的面板，只有 v2 的九宫格与挂件能让它可见；v1 皮肤用它只会得到一张透明卡片。
         if (IsCanvasBase(package.base) && schemaVersion < 2)
         {
