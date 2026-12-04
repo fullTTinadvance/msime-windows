@@ -245,6 +245,7 @@ struct FreeDecoration
         unsigned key = 0;
         std::string image;
         int durationMs = 0;
+        bool restartOnRepeat = false;
     };
     std::vector<SpeedInterrupt> speedInterrupts;
     struct TimeRule
