@@ -848,6 +848,8 @@ void Visual::ReleaseChild(const std::shared_ptr<Visual> &child)
 {
     if (child && child->GetParent() == this)
     {
+        if (window_)
+            window_->ForgetVisualSubtree(child.get());
         child->SetParent(nullptr);
     }
 }
@@ -1919,6 +1921,8 @@ Container::Container(std::shared_ptr<Visual> child) : child_(std::move(child))
 
 void Container::SetChild(std::shared_ptr<Visual> child)
 {
+    if (child_ == child)
+        return;
     ReleaseChild(child_);
 
     child_ = std::move(child);
