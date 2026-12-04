@@ -33,8 +33,6 @@
 #include <stdexcept>
 #include <thread>
 #include "skin/candidate_skin_catalog.h"
-#include "skin/interactive/progression_store.h"
-#include "skin/interactive/animation_runtime.h"
 #include "window/candidate_skin_layers.h"
 #include "utils/common_utils.h"
 #include "utils/single_instance.h"
@@ -2555,109 +2553,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_pa
 }
 } // namespace
 
-// Temporary P5 diagnostic entry. P6 will replace the command syntax with
-// native per-skin controls, backed by the same manifest and store APIs.
-static int RunSkinProgressIfRequested()
-{
-    int argc = 0;
-    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (!argv)
-        return -1;
-    std::vector<std::wstring> args;
-    for (int i = 1; i < argc; ++i)
-        args.emplace_back(argv[i]);
-    LocalFree(argv);
-    if (args.empty() || (args[0] != L"--skin-progress" && args[0] != L"--skin-redeem"))
-        return -1;
-    const auto show = [](const std::wstring &text) {
-        MessageBoxW(nullptr, text.c_str(), L"Interactive skin progression", MB_OK | MB_ICONINFORMATION);
-    };
-    if (!InteractiveSkin::kCompiled)
-    {
-        show(L"Interactive skins are not compiled in.");
-        return 1;
-    }
-    const bool redeem = args[0] == L"--skin-redeem";
-    if (args.size() != (redeem ? 3u : 2u))
-    {
-        show(L"Usage: --skin-progress SKIN_ID or --skin-redeem SKIN_ID OFFER_ID");
-        return 1;
-    }
-    try
-    {
-        const std::string skinId = wstring_to_string(args[1]);
-        const auto root = std::filesystem::path(CommonUtils::get_ime_data_path_w()) / L"skins";
-        std::string error;
-        const auto package = CandidateSkinCatalog::Load(root, skinId, &error);
-        if (!package || !package->progression)
-        {
-            show(L"No valid progression profile for this skin. " + string_to_wstring(error));
-            return 1;
-        }
-        const auto &profile = *package->progression;
-        const auto local = CommonUtils::get_local_appdata_path_w();
-        auto store = local.empty() ? nullptr : InteractiveSkin::ProgressionStore::Open(
-            std::filesystem::path(local) / L"metasequoiaime" / L"skin-progress.sqlite3");
-        if (!store)
-        {
-            show(L"Could not open progression database.");
-            return 1;
-        }
-        std::wstring result;
-        if (redeem)
-        {
-            const auto id = wstring_to_string(args[2]);
-            const auto it = std::find_if(profile.offers.begin(), profile.offers.end(),
-                [&](const auto &offer) { return offer.id == id; });
-            if (it == profile.offers.end())
-            {
-                show(L"Unknown offer ID.");
-                return 1;
-            }
-            const std::wstring confirm = L"Redeem " + string_to_wstring(it->label) + L" for " +
-                std::to_wstring(it->cost) + L" credits?";
-            if (MessageBoxW(nullptr, confirm.c_str(), L"Confirm redemption", MB_YESNO | MB_DEFBUTTON2) != IDYES)
-                return 0;
-            using R = InteractiveSkin::RedeemResult;
-            switch (store->Redeem(profile, id, InteractiveSkin::UnixSeconds()))
-            {
-            case R::Success: result = L"Redeemed successfully.\n"; break;
-            case R::AlreadyUnlocked: result = L"Already unlocked. No debit.\n"; break;
-            case R::InsufficientBalance: result = L"Insufficient credits. No debit.\n"; break;
-            default: result = L"Redemption failed.\n"; break;
-            }
-        }
-        const auto wallet = store->Read(skinId);
-        if (!wallet)
-        {
-            show(L"Could not read progression balance.");
-            return 1;
-        }
-        result += string_to_wstring(package->name) + L"\n\nBalance: " + std::to_wstring(wallet->balance) +
-                  L"\nCommitted characters: " + std::to_wstring(wallet->lifetimeCharacters) +
-                  L"\nPending characters: " + std::to_wstring(wallet->remainder) + L"\n\n";
-        const auto now = InteractiveSkin::UnixSeconds();
-        for (const auto &offer : profile.offers)
-        {
-            result += string_to_wstring(offer.label) + L" [" + string_to_wstring(offer.id) + L"]  " +
-                      std::to_wstring(offer.cost) + L" credits  " +
-                      (store->IsUnlocked(skinId, offer.id, now) ? L"Unlocked" : L"Locked") + L"\n";
-        }
-        show(result);
-        return 0;
-    }
-    catch (...)
-    {
-        show(L"Progression operation failed.");
-        return 1;
-    }
-}
-
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_command)
 {
     TraceStartup("wWinMain");
-    if (const int progressResult = RunSkinProgressIfRequested(); progressResult >= 0)
-        return progressResult;
     // Per-user keyboard list entry, started by the installer as the original user; no window, no single-instance
     // check. Must come before the elevated half below: that one writes HKLM and must not touch HKCU.
     if (const int profile_result = input_method_install::RunRegisterProfileIfRequested(command_line);
