@@ -1,4 +1,5 @@
 #include "window/candidate_presenter.h"
+#include "window/candidate_decoration_layout_budget.h"
 
 #include "config/ime_config.h"
 #include "defines/defines.h"
@@ -1109,21 +1110,13 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
     const float workW = (std::max)(1.0f, static_cast<float>(limits.monitor.right - limits.monitor.left) / dipScale - 2.0f);
     const float workH = (std::max)(1.0f, static_cast<float>(limits.monitor.bottom - limits.monitor.top) / dipScale - 2.0f);
     auto framePad = impl_->scene.DesiredFramePadding();
-    const auto fitPadding = [](float &a, float &b, float available) {
-        const float sum = a + b;
-        if (sum > available && sum > 0.0f)
-        {
-            const float ratio = (std::max)(0.0f, available) / sum;
-            a *= ratio;
-            b *= ratio;
-        }
-    };
+
     if (decorated)
     {
         // Preserve the existing content width budget. Decoration reserve
         // is extra host space, rather than part of that content budget.
-        const float contentW = (std::min)(workW, (std::max)(cardMinWidthDip_, maxW - kShadowPadLeft - kShadowPadRight));
-        fitPadding(framePad.left, framePad.right, workW - contentW);
+        const float contentW = CandidateDecorationLayout::ContentWidth(maxW, kShadowPadLeft + kShadowPadRight, cardMinWidthDip_, workW);
+        CandidateDecorationLayout::FitPadding(framePad.left, framePad.right, workW - contentW);
         maxW = (std::min)(workW, contentW + framePad.left + framePad.right);
         maxH = workH;
     }
@@ -1142,7 +1135,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
         if (decorated)
         {
             fixedCardWidthDip = (std::min)(fixedCardWidthDip, workW);
-            fitPadding(framePad.left, framePad.right, workW - fixedCardWidthDip);
+            CandidateDecorationLayout::FitPadding(framePad.left, framePad.right, workW - fixedCardWidthDip);
             maxW = (std::min)(workW, fixedCardWidthDip + framePad.left + framePad.right);
         }
         else
@@ -1179,7 +1172,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
             const float contentHeight = (std::max)(0.0f, natural.height - padding.top - padding.bottom);
             // When the monitor is small, sacrifice decoration reserve before
             // compressing the candidate rows.
-            fitPadding(padding.top, padding.bottom, maxH - contentHeight);
+            CandidateDecorationLayout::FitPadding(padding.top, padding.bottom, maxH - contentHeight);
             impl_->scene.SetLayoutFramePadding(padding);
             impl_->root->InvalidateMeasure();
             const auto measured = impl_->root->MeasureInLayout({widthDip, 1000000.0f});
