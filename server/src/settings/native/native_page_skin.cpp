@@ -186,6 +186,7 @@ class SkinPage
     const SkinCard *FindCard(const std::string &id) const;
     std::string ContentKey(const skinpreview::CandidateFont &font) const;
     void RebuildExternal();
+    void RebuildInteractiveSettings();
 
     SettingsModel *model_;
     std::vector<std::shared_ptr<SkinCard>> builtin_;
@@ -193,6 +194,8 @@ class SkinPage
     std::vector<std::shared_ptr<SkinCard>> official_;
     std::shared_ptr<msimeui::Container> officialHost_;
     std::shared_ptr<msimeui::Container> externalHost_;
+    std::shared_ptr<msimeui::Container> interactiveHost_;
+    std::string interactiveKey_;
     std::shared_ptr<CodeChip> directory_;
 
     // `.theme-surface-details` of the current skin, above the list.
@@ -637,6 +640,96 @@ void SkinPage::RebuildExternal()
     externalHost_->InvalidateMeasure();
 }
 
+void SkinPage::RebuildInteractiveSettings()
+{
+    if (!interactiveHost_)
+        return;
+    const auto id = model_->GetString("appearance.candidate_skin", "fluent");
+    const auto root = skinpreview::SkinsRoot(*model_);
+    const auto key = id + "|" + std::to_string(catalogGeneration_);
+    if (interactiveKey_ == key)
+        return;
+    interactiveKey_ = key;
+    auto column = std::make_shared<Column>(10.0f);
+#if MSIME_ENABLE_INTERACTIVE_SKINS
+    const auto loaded = CandidateSkinCatalog::Load(root, id);
+    if (loaded && (loaded->allowDecorationScale ||
+        std::any_of(loaded->freeDecorations.begin(), loaded->freeDecorations.end(),
+                    [](const auto &dec) { return !dec.roleOptions.empty(); })))
+    {
+        auto package = std::make_shared<CandidateSkinCatalog::Package>(*loaded);
+        const auto settings = CandidateSkinCatalog::LoadUserSettings(root, *package);
+        SettingsModel *model = model_;
+        const auto save = [root, package, model](const auto &change) {
+            auto current = CandidateSkinCatalog::LoadUserSettings(root, *package);
+            change(current);
+            if (!CandidateSkinCatalog::SaveUserSettings(root, *package, current))
+            {
+                MessageBoxW(nullptr, L"无法保存皮肤设置。请检查数据目录权限。", L"皮肤设置", MB_OK | MB_ICONERROR);
+                return;
+            }
+            model->Post("skinCatalogRequest");
+        };
+        column->Add(std::make_shared<Label>(L"当前皮肤专属设置", SectionTitleStyle()));
+        column->Add(MakeDescription(L"所有角色直接可用。设置独立保存，不修改原皮肤文件。"));
+        if (package->allowDecorationScale)
+        {
+            column->Add(std::make_shared<Label>(L"挂件整体缩放", BodyStyle()));
+            auto row = std::make_shared<Row>(6.0f);
+            row->SetWrap(true, 6.0f);
+            for (const int percent : {50, 75, 100, 125, 150, 175, 200})
+            {
+                auto button = std::make_shared<PillButton>(std::to_wstring(percent) + L"%", 30.0f);
+                button->SetActive(settings.scalePercent == percent);
+                button->SetOnClick([save, percent]() {
+                    save([percent](auto &state) { state.scalePercent = percent; });
+                });
+                row->Add(button);
+            }
+            column->Add(row);
+        }
+        for (const auto &dec : package->freeDecorations)
+        {
+            if (dec.roleOptions.empty())
+                continue;
+            const auto it = settings.roles.find(dec.settingsId);
+            const std::string current = it == settings.roles.end() ? "auto" : it->second;
+            column->Add(std::make_shared<Label>(Widen(dec.settingsLabel), BodyStyle()));
+            auto row = std::make_shared<Row>(6.0f);
+            row->SetWrap(true, 6.0f);
+            const auto add = [&](const std::string &role, const std::wstring &label) {
+                auto button = std::make_shared<PillButton>(label, 30.0f);
+                button->SetActive(current == role);
+                const auto group = dec.settingsId;
+                button->SetOnClick([save, group, role]() {
+                    save([group, role](auto &state) {
+                        if (role == "auto") state.roles.erase(group);
+                        else state.roles[group] = role;
+                    });
+                });
+                row->Add(button);
+            };
+            add("auto", L"默认模式");
+            if (dec.roleOptions.size() > 1 && dec.speedRates.empty() && dec.triggerKeys.empty())
+                add("random", L"随机");
+            for (const auto &option : dec.roleOptions)
+                add(option.id, Widen(option.label));
+            column->Add(row);
+        }
+        auto reset = std::make_shared<PillButton>(L"恢复皮肤默认设置", 30.0f);
+        reset->SetOnClick([save]() { save([](auto &state) { state = CandidateSkinCatalog::UserSkinSettings{}; }); });
+        column->Add(reset);
+        auto block = std::make_shared<FlushCard>();
+        block->Add(std::make_shared<Band>(column, Thickness{24.0f, 16.0f, 24.0f, 16.0f}));
+        interactiveHost_->SetChild(block);
+        interactiveHost_->InvalidateMeasure();
+        return;
+    }
+#endif
+    interactiveHost_->SetChild(column);
+    interactiveHost_->InvalidateMeasure();
+}
+
 void SkinPage::Sync()
 {
     // skin.ts applyCandidateSkinCatalog() only rebuilds when the catalog changed.
@@ -671,6 +764,7 @@ void SkinPage::Sync()
     SyncPreviewControls();
     RefreshCards();
     UpdateCurrentSkin();
+    RebuildInteractiveSettings();
 }
 
 VisualPtr SkinPage::Build(PageContext &)
@@ -727,6 +821,9 @@ VisualPtr SkinPage::Build(PageContext &)
         block->Add(currentStage_.band);
         page.AddRaw(block, 14.0f);
     }
+
+    interactiveHost_ = std::make_shared<msimeui::Container>();
+    page.AddRaw(interactiveHost_, 10.0f);
 
     page.AddRaw(std::make_shared<Band>(
                     MakeDescription(L"点击下面的卡片即可切换皮肤。布局和明暗只影响本页的预览，不会改动外观设置。"),
