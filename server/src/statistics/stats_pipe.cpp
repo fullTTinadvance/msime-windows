@@ -119,7 +119,7 @@ void ProcessStatsFrame(HANDLE pipe, const uint8_t *data, DWORD size)
     // categories only. Progression never receives the input text, or counts raw keys.
     if (InteractiveSkin::Enabled())
     {
-        const auto profile = InteractiveSkin::SelectedProgression().ForSkin(GetConfiguredCandidateSkin());
+        const auto profile = InteractiveSkin::SelectedProgression().Snapshot();
         if (profile)
         {
             std::int64_t characters = 0;
