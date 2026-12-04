@@ -186,6 +186,9 @@ class CandidateSkinScene
     explicit CandidateSkinScene(Callbacks callbacks = {});
 
     Result Apply(const Settings &settings);
+    bool HasFreeDecorations() const { return hasFreeDecorations_; }
+    const msimeui::Thickness &DesiredFramePadding() const { return desiredFramePadding_; }
+    void SetLayoutFramePadding(const msimeui::Thickness &padding);
     // 皮肤开了 candidate_overlay 时，按它指定的第几个候选从当前页取词画到装饰图上，太宽就缩字号；
     // 其余皮肤什么也不画。selectedIndex 是当前页高亮的候选。
     void SetDecorationCandidates(const std::vector<PageWord> &page, size_t selectedIndex);
@@ -237,6 +240,8 @@ class CandidateSkinScene
 
     Callbacks callbacks_;
     bool built_ = false;
+    bool hasFreeDecorations_ = false;
+    msimeui::Thickness desiredFramePadding_{};
     bool horizontal_ = false;
     bool pageArrows_ = false;
     bool expandPanel_ = false;
