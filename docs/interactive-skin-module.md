@@ -160,3 +160,11 @@ time_rules = [
 - 原生设置页在「皮肤」当前皮肤下按声明显示控件；更改后沿用已有 skinCatalogRequest 刷新机制。没有声明的旧皮肤不增加控件。全部角色可直接选用。
 - 用户覆盖存于数据目录的 `skin-settings/<skin-id>.toml`，不写入原皮肤包。加载时检查声明、边界和选项；失效字段回退默认。保存先写临时文件再替换。更新同 ID 皮肤可保留有效设置。compile OFF 不应用用户交互覆盖。
 - 当前未实现候选窗挂件鼠标点击、自由位置编辑和任意配置表达式；仍不引入 HTML/JS 引擎。不上传私有皮肤素材。
+
+
+### P6.1: settings input-target lifetime and decorated candidate layout
+
+- Before a live container replaces its child tree, clear the Window's cached hover, capture and focus targets that belong to that tree, and invalidate the scene's dirty layout path. This avoids stale references when catalog refresh arrives between rapid clicks. Removed controls do not receive a synthetic release.
+- For a candidate scene with free decorations, preserve the normal content-width budget and add the actual frame/decoration reserve separately. Measure again at the final card width to account for wrapped preedit. Use the monitor work-area height instead of half-screen height for the decorated host, and avoid reapplying the half-screen clamp at placement.
+- If the screen cannot fit the whole requested reserve, reduce reserve proportionally before compressing the text card; very large mascots can be cropped near the screen edge. Clip the card's content at its bounds as a final safeguard. Extremely long preedit or candidate pages larger than the entire screen still need separate overflow/pagination work; do not silently change candidate indexing.
+- Ordinary skins without free decorations retain the existing host sizing policy. No changes to P5 cancellation or the input engine. Added regression tests for removed controls and the padding budget; Windows interaction and long-text visual regression still require device testing.
