@@ -9,6 +9,8 @@
 #include "statistics/stats_candidate_capture.h"
 #include "statistics/stats_frames.h"
 #include "statistics/stats_store.h"
+#include "skin/interactive/animation_runtime.h"
+#include "skin/interactive/progression_store.h"
 #include "utils/common_utils.h"
 
 #include <Windows.h>
@@ -112,6 +114,34 @@ void ProcessStatsFrame(HANDLE pipe, const uint8_t *data, DWORD size)
     if (events.empty())
     {
         return;
+    }
+    // The existing, opt-in TSF statistics stream reports committed character
+    // categories only. Progression never receives the input text, or counts raw keys.
+    if (InteractiveSkin::Enabled())
+    {
+        const auto profile = InteractiveSkin::SelectedProgression().ForSkin(GetConfiguredCandidateSkin());
+        if (profile)
+        {
+            std::int64_t characters = 0;
+            for (const auto &event : events)
+                characters += profile->readableOnly ? static_cast<int>(event.cjk) + event.latin : EventTotalChars(event);
+            if (characters > 0)
+            {
+                try
+                {
+                    const auto local = CommonUtils::get_local_appdata_path_w();
+                    auto wallet = local.empty() ? nullptr : InteractiveSkin::ProgressionStore::Open(
+                        std::filesystem::path(local) / L"metasequoiaime" / L"skin-progress.sqlite3");
+                    if (!wallet || !wallet->Earn(*profile, characters))
+                        DIAG_LOGF(L"interactive skin: could not persist progression batch");
+                }
+                catch (...)
+                {
+                    // Optional skin persistence must not stop the statistics pipe.
+                    DIAG_LOGF(L"interactive skin: progression storage exception");
+                }
+            }
+        }
     }
     Store *store = EnsureStatsStoreOpen();
     if (store == nullptr)
