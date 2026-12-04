@@ -759,3 +759,96 @@ rates = [1.0, 1.5]
     REQUIRE(LoadFails(L"repeat-invalid", head +
         "interrupts = [{key=\"BACKSPACE\", image=\"assets/other.png\", duration_ms=500, repeat=\"unknown\"}]\n"));
 }
+
+
+TEST_CASE(candidate_skin_user_settings_persist_and_apply_without_changing_manifest)
+{
+    using namespace CandidateSkinCatalog;
+    const auto root = WriteSkin(L"user-settings", R"(
+[candidate_window.outer_insets_dip]
+left = 10
+right = 20
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 20
+height_dip = 30
+offset_x_dip = 5
+settings_id = "main"
+settings_label = "Main"
+role_options = [
+    {id="a",label="A",image="assets/dec.png"},
+    {id="b",label="B",image="assets/other.png"},
+]
+[candidate_window.decorations.animation]
+mode = "schedule"
+time_rules = [
+    {start_minute=480,end_minute=540,image="assets/other.png",settings_id="morning",settings_label="Morning"}
+]
+[interactive_settings]
+allow_scale = true
+)");
+    std::string error;
+    auto original = Load(root, "art", &error);
+    REQUIRE(original.has_value());
+    REQUIRE(original->allowDecorationScale);
+    REQUIRE_EQ(original->freeDecorations[0].roleOptions.size(), static_cast<std::size_t>(2));
+    auto state = LoadUserSettings(root, *original);
+    REQUIRE_EQ(state.scalePercent, 100);
+    state.scalePercent = 150;
+    state.roles["main"] = "b";
+    state.times["morning"] = {600, 660, 3000, true};
+    REQUIRE(SaveUserSettings(root, *original, state));
+    auto saved = LoadUserSettings(root, *original);
+    REQUIRE_EQ(saved.scalePercent, 150);
+    REQUIRE_EQ(saved.roles.at("main"), std::string("b"));
+    REQUIRE_EQ(saved.times.at("morning").startMinute, 600);
+    auto applied = *original;
+    ApplyUserSettings(applied, saved);
+    REQUIRE_EQ(applied.freeDecorations[0].widthDip, 30.0);
+    REQUIRE_EQ(applied.freeDecorations[0].offsetXDip, 7.5);
+    REQUIRE_EQ(applied.outerInsetsDip->right, 30.0);
+    REQUIRE_EQ(applied.freeDecorations[0].image, std::string("assets/other.png"));
+    REQUIRE(applied.freeDecorations[0].timeRules.empty());
+    saved.roles.clear();
+    REQUIRE(SaveUserSettings(root, *original, saved));
+    applied = *original;
+    ApplyUserSettings(applied, LoadUserSettings(root, *original));
+    REQUIRE_EQ(applied.freeDecorations[0].timeRules[0].startMinute, 600);
+    REQUIRE_EQ(applied.freeDecorations[0].timeRules[0].idleMs, 3000);
+    saved.times["morning"].enabled = false;
+    REQUIRE(SaveUserSettings(root, *original, saved));
+    applied = *original;
+    ApplyUserSettings(applied, LoadUserSettings(root, *original));
+    REQUIRE(applied.freeDecorations[0].timeRules.empty());
+    auto untouched = Load(root, "art");
+    REQUIRE_EQ(untouched->freeDecorations[0].widthDip, 20.0);
+    REQUIRE_EQ(untouched->freeDecorations[0].timeRules[0].startMinute, 480);
+    REQUIRE(SaveUserSettings(root, *original, UserSkinSettings{}));
+    REQUIRE_EQ(LoadUserSettings(root, *original).scalePercent, 100);
+    REQUIRE(LoadUserSettings(root, *original).times.empty());
+    std::error_code ec;
+    std::filesystem::remove_all(root.parent_path() / L"skin-settings", ec);
+    RemoveSkin(root);
+}
+
+TEST_CASE(candidate_skin_user_role_speed_rates_preserve_special_actions)
+{
+    using namespace CandidateSkinCatalog;
+    Package p;
+    FreeDecoration d;
+    d.settingsId = "cat";
+    d.image = "base.png";
+    d.speedRates = {1.0, 1.5, 3.0};
+    d.speedThresholds = {9, 26};
+    d.speedInterrupts = {{8, "delete.png", 1000}};
+    d.timeRules = {{1080, 1140, 3000, "offwork.png"}};
+    d.roleOptions = {{"other", "Other", "other.png", {1.0, 2.0, 3.5}}};
+    p.freeDecorations.push_back(d);
+    UserSkinSettings s;
+    s.roles["cat"] = "other";
+    ApplyUserSettings(p, s);
+    REQUIRE_EQ(p.freeDecorations[0].image, std::string("other.png"));
+    REQUIRE_EQ(p.freeDecorations[0].speedRates, std::vector<double>({1.0, 2.0, 3.5}));
+    REQUIRE_EQ(p.freeDecorations[0].speedInterrupts.size(), static_cast<std::size_t>(1));
+    REQUIRE_EQ(p.freeDecorations[0].timeRules.size(), static_cast<std::size_t>(1));
+}
