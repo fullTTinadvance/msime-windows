@@ -229,6 +229,15 @@ inline constexpr size_t kMaxFreeDecorations = 48;
 struct FreeDecoration
 {
     std::string image;
+    struct RoleOption
+    {
+        std::string id;
+        std::string label;
+        std::string image;
+    };
+    std::string settingsId;
+    std::string settingsLabel;
+    std::vector<RoleOption> roleOptions;
     // Optional native decoration playlist. Existing V2 skins retain their shared-clock behavior.
     std::vector<std::string> animationImages;
     bool animationRandom = false;
@@ -373,7 +382,19 @@ struct Package
     std::optional<InsetsDip> outerInsetsDipVertical;
     // v2 专有特性：多层自由锚定挂件（支持动图）
     std::vector<FreeDecoration> freeDecorations;
+    bool allowDecorationScale = false;
 };
+
+// Personal overrides are independent of the publisher's skin.toml.
+struct UserSkinSettings
+{
+    int scalePercent = 100;
+    std::map<std::string, std::string> roles;
+};
+UserSkinSettings LoadUserSettings(const std::filesystem::path &skinsRoot, const Package &package);
+bool SaveUserSettings(const std::filesystem::path &skinsRoot, const Package &package,
+                      const UserSkinSettings &settings);
+void ApplyUserSettings(Package &package, const UserSkinSettings &settings);
 
 struct Issue
 {
