@@ -91,7 +91,11 @@ struct DecorationAnimation
         std::vector<unsigned> keys;
         std::wstring path;
         int durationMs = 0;
+        bool restartOnRepeat = false;
     };
+    std::optional<std::size_t> activeInterrupt;
+    std::optional<Clock::time_point> lastInterruptEvent;
+    Clock::time_point interruptEpoch{};
     std::vector<SpeedInterrupt> speedInterrupts;
     struct TimeRule
     {
@@ -133,6 +137,8 @@ struct DecorationAnimation
             phase.Reset();
             lastSpeedImage.reset();
             lastRule.reset();
+            activeInterrupt.reset();
+            lastInterruptEvent.reset();
             return std::nullopt;
         }
         const auto timed = timeRules.empty() ? std::nullopt : ResolveTime(now, LocalMinute());
@@ -158,9 +164,21 @@ struct DecorationAnimation
             // A later interrupt supersedes an earlier one; do not resume older actions.
             if (active && DecorationKeyEvents::Playing(latest, now, active->durationMs))
             {
-                const auto end = *latest + std::chrono::milliseconds(active->durationMs);
-                return Frame{&active->path, *latest, (std::min)(end, now + std::chrono::milliseconds(50))};
+                const auto duration = std::chrono::milliseconds(active->durationMs);
+                const auto index = static_cast<std::size_t>(active - speedInterrupts.data());
+                // Repeated keys extend the active interval, but do not rewind the
+                // image clock unless the skin explicitly requests restart.
+                if (active->restartOnRepeat || !activeInterrupt || *activeInterrupt != index ||
+                    !lastInterruptEvent || *latest < *lastInterruptEvent ||
+                    *latest >= *lastInterruptEvent + duration)
+                    interruptEpoch = *latest;
+                activeInterrupt = index;
+                lastInterruptEvent = latest;
+                const auto end = *latest + duration;
+                return Frame{&active->path, interruptEpoch, (std::min)(end, now + std::chrono::milliseconds(50))};
             }
+            activeInterrupt.reset();
+            lastInterruptEvent.reset();
             if (timed && timed->path)
                 return timed;
             return Frame{&speedPaths[image], now, now + std::chrono::milliseconds(50), elapsed, rate};
