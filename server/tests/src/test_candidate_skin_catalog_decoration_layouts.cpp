@@ -2,6 +2,7 @@
 
 #include "skin/candidate_skin_catalog.h"
 #include "skin/interactive/animation_runtime.h"
+#include "skin/interactive/progression_store.h"
 
 #include <windows.h>
 
@@ -758,4 +759,109 @@ rates = [1.0, 1.5]
     RemoveSkin(root);
     REQUIRE(LoadFails(L"repeat-invalid", head +
         "interrupts = [{key=\"BACKSPACE\", image=\"assets/other.png\", duration_ms=500, repeat=\"unknown\"}]\n"));
+}
+
+
+TEST_CASE(candidate_skin_catalog_reads_progression_profile)
+{
+    const auto root = WriteSkin(L"progression", R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[progression]
+characters_per_credit = 2
+count = "readable"
+offers = [
+    { id = "role-a", label = "Role A", cost = 10 },
+    { id = "role-b", label = "Role B", cost = 5, duration_seconds = 60 },
+]
+)");
+    std::string error;
+    const auto package = CandidateSkinCatalog::Load(root, "art", &error);
+    REQUIRE(package.has_value());
+    REQUIRE(package->progression.has_value());
+    const auto &profile = *package->progression;
+    REQUIRE_EQ(profile.skinId, std::string("art"));
+    REQUIRE_EQ(profile.charactersPerCredit, 2);
+    REQUIRE(profile.readableOnly);
+    REQUIRE_EQ(profile.offers.size(), static_cast<std::size_t>(2));
+    REQUIRE_EQ(profile.offers[0].durationSeconds, 0LL);
+    REQUIRE_EQ(profile.offers[1].durationSeconds, 60LL);
+    RemoveSkin(root);
+}
+
+TEST_CASE(candidate_skin_catalog_rejects_invalid_progression_profile)
+{
+    const std::string head = R"(
+[[candidate_window.decorations]]
+image = "assets/dec.png"
+width_dip = 10
+height_dip = 10
+[progression]
+)";
+    REQUIRE(LoadFails(L"progress-ratio", head + "characters_per_credit = 0\noffers = [{id=\"a\", label=\"A\", cost=1}]\n"));
+    REQUIRE(LoadFails(L"progress-count", head + "characters_per_credit = 1\ncount=\"keys\"\noffers=[{id=\"a\", label=\"A\", cost=1}]\n"));
+    REQUIRE(LoadFails(L"progress-cost", head + "characters_per_credit = 1\noffers=[{id=\"a\", label=\"A\", cost=-1}]\n"));
+    REQUIRE(LoadFails(L"progress-id", head + "characters_per_credit = 1\noffers=[{id=\"../a\", label=\"A\", cost=1}]\n"));
+    REQUIRE(LoadFails(L"progress-duration", head + "characters_per_credit = 1\noffers=[{id=\"a\", label=\"A\", cost=1, duration_seconds=-1}]\n"));
+    REQUIRE(LoadFails(L"progress-duplicate", head + "characters_per_credit = 1\noffers=[{id=\"a\", label=\"A\", cost=1},{id=\"a\", label=\"A2\", cost=1}]\n"));
+}
+
+TEST_CASE(progression_store_preserves_balance_unlocks_and_isolation)
+{
+    using namespace InteractiveSkin;
+    namespace fs = std::filesystem;
+    const auto root = WriteSkin(L"progress-store", "");
+    const auto db = root / L"skin-progress.sqlite3";
+    ProgressionProfile a{"art", 2, true, {{"permanent", "Permanent", 10, 0}, {"temporary", "Temporary", 5, 60}}};
+    ProgressionProfile b{"other", 1, true, a.offers};
+    constexpr std::int64_t now = 1000;
+    {
+        auto store = ProgressionStore::Open(db);
+        REQUIRE(store != nullptr);
+        REQUIRE_EQ(store->Read("art")->balance, 0LL);
+        REQUIRE(store->Redeem(a, "permanent", now) == RedeemResult::InsufficientBalance);
+        REQUIRE(store->Earn(a, 21));
+        REQUIRE_EQ(store->Read("art")->balance, 10LL);
+        REQUIRE_EQ(store->Read("art")->remainder, 1LL);
+        REQUIRE(store->Redeem(a, "permanent", now) == RedeemResult::Success);
+        REQUIRE(store->Redeem(a, "permanent", now) == RedeemResult::AlreadyUnlocked);
+        REQUIRE(store->Earn(a, 9));
+        REQUIRE_EQ(store->Read("art")->balance, 5LL);
+        REQUIRE(store->Redeem(a, "temporary", now) == RedeemResult::Success);
+        REQUIRE(store->IsUnlocked("art", "temporary", now + 59));
+        REQUIRE(!store->IsUnlocked("art", "temporary", now + 60));
+        REQUIRE_EQ(store->Read("art")->balance, 0LL);
+        REQUIRE(store->Earn(b, 15));
+        REQUIRE_EQ(store->Read("other")->balance, 15LL);
+        REQUIRE(!store->IsUnlocked("other", "permanent", now));
+        REQUIRE(!store->Earn(a, -1));
+        REQUIRE(store->Redeem(a, "not-listed", now) == RedeemResult::InvalidOffer);
+    }
+    {
+        auto store = ProgressionStore::Open(db);
+        REQUIRE(store != nullptr);
+        REQUIRE(store->IsUnlocked("art", "permanent", now + 100000));
+        REQUIRE(!store->IsUnlocked("art", "temporary", now + 60));
+        REQUIRE_EQ(store->Read("art")->lifetimeCharacters, 30LL);
+        REQUIRE_EQ(store->Read("other")->balance, 15LL);
+        REQUIRE(store->Earn(a, 10));
+        REQUIRE(store->Redeem(a, "temporary", now + 60) == RedeemResult::Success);
+        REQUIRE(store->IsUnlocked("art", "temporary", now + 119));
+        REQUIRE(!store->IsUnlocked("art", "temporary", now + 120));
+        REQUIRE_EQ(store->Read("art")->balance, 0LL);
+    }
+    RemoveSkin(root);
+}
+
+TEST_CASE(progression_selection_only_exposes_current_opt_in_profile)
+{
+    using namespace InteractiveSkin;
+    ProgressionSelection selection;
+    REQUIRE(!selection.Snapshot());
+    selection.Set(ProgressionProfile{"art", 1, true, {}});
+    REQUIRE_EQ(selection.Snapshot()->skinId, std::string("art"));
+    selection.Set(std::nullopt);
+    REQUIRE(!selection.Snapshot());
 }
