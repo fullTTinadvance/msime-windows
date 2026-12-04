@@ -234,6 +234,7 @@ struct FreeDecoration
         std::string id;
         std::string label;
         std::string image;
+        std::vector<double> rates;
     };
     std::string settingsId;
     std::string settingsLabel;
