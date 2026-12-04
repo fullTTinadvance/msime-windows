@@ -1104,7 +1104,7 @@ void CandidatePresenter::ShowFromGlobalState(POINT caret)
     const ResolvedCandidateScale scale = ResolveCandidateScaleForCaret(caret);
     const HalfScreenDipLimits limits = ApplyScaleToHalfScreenLimits(caret, scale.scale);
     float maxW = limits.maxWidthDip > 1.0 ? static_cast<float>(limits.maxWidthDip) : 480.0f;
-    const float maxH = limits.maxHeightDip > 1.0 ? static_cast<float>(limits.maxHeightDip) : 640.0f;
+    float maxH = limits.maxHeightDip > 1.0 ? static_cast<float>(limits.maxHeightDip) : 640.0f;
     const bool decorated = impl_->scene.HasFreeDecorations();
     const float dipScale = limits.scale > 0.0 ? static_cast<float>(limits.scale) : 1.0f;
     const float workW = (std::max)(1.0f, static_cast<float>(limits.monitor.right - limits.monitor.left) / dipScale - 2.0f);
