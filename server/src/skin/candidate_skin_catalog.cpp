@@ -1883,6 +1883,16 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                                         SetError(error, "invalid typing_speed interrupt duration or duplicate key");
                                         return std::nullopt;
                                     }
+                                    if (const auto *repeat = table->get("repeat"))
+                                    {
+                                        const auto *value = repeat->as_string();
+                                        if (!value || (value->get() != "continue" && value->get() != "restart"))
+                                        {
+                                            SetError(error, "typing_speed interrupt repeat must be continue or restart");
+                                            return std::nullopt;
+                                        }
+                                        interrupt.restartOnRepeat = value->get() == "restart";
+                                    }
                                     interrupt.durationMs = static_cast<int>(duration->get());
                                     dec.speedInterrupts.push_back(std::move(interrupt));
                                 }
