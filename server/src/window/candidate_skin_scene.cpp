@@ -566,6 +566,16 @@ void CandidateSkinScene::Build(bool horizontal, bool pageArrows, bool expandPane
     root_->AddChild(frame_);
 }
 
+void CandidateSkinScene::SetLayoutFramePadding(const msimeui::Thickness &padding)
+{
+    if (!frame_)
+        return;
+    const auto &old = frame_->GetPadding();
+    if (old.left != padding.left || old.right != padding.right ||
+        old.top != padding.top || old.bottom != padding.bottom)
+        frame_->SetPadding(padding);
+}
+
 CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
 {
     Result result;
@@ -930,7 +940,8 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         framePad.top += static_cast<float>(outer.top);
         framePad.bottom += static_cast<float>(outer.bottom);
     }
-    frame_->SetPadding(framePad);
+    desiredFramePadding_ = framePad;
+    SetLayoutFramePadding(framePad);
 
     // v2 自由挂件交给两层 overlay 绘制，都测量为 0、不参与卡片布局：z_index 低于 kDecorationFrontZIndex 的
     // 在卡片之前绘制（面板之下），其余在卡片之后（面板与文字之上）。同层按 z_index、再按声明顺序叠放。
@@ -941,6 +952,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
             // 挂件可以声明 layouts，横竖各用自己那一套；没声明的横竖都画。
             layers = CandidateSkinLayers::SplitDecorations(package->freeDecorations, skinLayout);
         }
+        hasFreeDecorations_ = !layers.below.empty() || !layers.above.empty();
         std::vector<unsigned> boundKeys;
         bool usesSpeed = false;
         for (const auto *layer : {&layers.below, &layers.above})
@@ -980,6 +992,10 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         brush.radiusY = 0.0f;
     }
     card_->SetBrush(brush);
+    // Wrapped preedit must use the same width during measure and paint.
+    if (hasFreeDecorations_)
+        preedit_->SetHorizontalAlignment(msimeui::HorizontalAlignment::Stretch);
+    card_->SetClipContent(hasFreeDecorations_);
     if (package && package->schemaVersion >= 2)
     {
         // 内容从面板外缘量起：content_insets_dip，或九宫格边宽加基底内边距，不会压到边框贴图上。
