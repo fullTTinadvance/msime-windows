@@ -1006,6 +1006,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     {
         card_->SetPadding(tokens.containerPad);
     }
+    card_->ClearWidth();
     card_->SetMinWidth(cardMinWidthDip);
     if (panelImage)
     {
