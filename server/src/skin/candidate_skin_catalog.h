@@ -264,6 +264,8 @@ struct FreeDecoration
         int endMinute = 0;
         int idleMs = 0;
         std::string image;
+        std::string settingsId;
+        std::string settingsLabel;
     };
     std::vector<TimeRule> timeRules;
     int animationMinMs = 3000;
@@ -391,6 +393,14 @@ struct UserSkinSettings
 {
     int scalePercent = 100;
     std::map<std::string, std::string> roles;
+    struct TimeOverride
+    {
+        int startMinute = 0;
+        int endMinute = 1440;
+        int idleMs = 0;
+        bool enabled = true;
+    };
+    std::map<std::string, TimeOverride> times;
 };
 UserSkinSettings LoadUserSettings(const std::filesystem::path &skinsRoot, const Package &package);
 bool SaveUserSettings(const std::filesystem::path &skinsRoot, const Package &package,
