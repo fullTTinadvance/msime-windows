@@ -504,6 +504,8 @@ class Card : public Panel
     void SetShadowPasses(const std::vector<ShadowPass> &passes);
     // Turns the drop shadow off entirely; enabled by default.
     void SetShadowEnabled(bool enabled);
+    // Prevent content from painting beyond the card if the display is too small.
+    void SetClipContent(bool enabled) { clipContent_ = enabled; InvalidateVisual(); }
     // Keeps the shadow out from under the card shape. A card with a translucent fill
     // (e.g. over a backdrop) would otherwise show its own shadow through itself.
     void SetShadowOutsideOnly(bool outsideOnly);
@@ -531,6 +533,7 @@ class Card : public Panel
     ImageStretch backgroundStretch_ = ImageStretch::UniformToFill;
     float backgroundOpacity_ = 1.0f;
     bool backgroundNineSlice_ = false;
+    bool clipContent_ = false;
     NineSlice nineSlice_;
     float shadowScale_ = 1.0f;
     float shadowOpacity_ = 1.0f;
