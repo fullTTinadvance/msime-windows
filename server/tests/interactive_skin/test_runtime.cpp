@@ -74,7 +74,7 @@ TEST_CASE(interrupt_repeat_and_reset_between_frames)
         REQUIRE(first && first->path && *first->path == L"delete");
         REQUIRE_EQ(first->epoch, t);
         DecorationKeyEvents::Active().Note(8, t + 80ms);
-        REQUIRE_EQ(d.Resolve(t + 80ms, true)->epoch, t);
+        REQUIRE((d.Resolve(t + 80ms, true)->epoch) == (t));
         // Reset and receive another key before the next render.
         ResetKeys();
         DecorationKeyEvents::Active().Note(8, t + 160ms);
@@ -82,10 +82,10 @@ TEST_CASE(interrupt_repeat_and_reset_between_frames)
         REQUIRE(fresh && fresh->path && *fresh->path == L"delete");
         REQUIRE_EQ(fresh->epoch, t + 160ms);
         DecorationKeyEvents::Active().Note(13, t + 200ms);
-        REQUIRE_EQ(*d.Resolve(t + 200ms, true)->path, std::wstring(L"enter"));
+        REQUIRE((*d.Resolve(t + 200ms, true)->path) == (std::wstring(L"enter")));
         DecorationKeyEvents::Active().Note(13, t + 240ms);
-        REQUIRE_EQ(d.Resolve(t + 240ms, true)->epoch, t + 240ms);
-        REQUIRE_EQ(*d.Resolve(t + 740ms, true)->path, std::wstring(L"dance"));
+        REQUIRE((d.Resolve(t + 240ms, true)->epoch) == (t + 240ms));
+        REQUIRE((*d.Resolve(t + 740ms, true)->path) == (std::wstring(L"dance")));
     }
 }
 
@@ -96,14 +96,14 @@ TEST_CASE(speed_phase_and_idle_are_bounded)
     {
         auto d = Dance();
         const auto t = Clock::time_point{} + 100s;
-        REQUIRE_EQ(d.Resolve(t, true)->rate, 1.0);
+        REQUIRE((d.Resolve(t, true)->rate) == (1.0));
         for (int i = 0; i < 26; ++i)
             Activity().Note(t + 100ms);
         const auto fast = d.Resolve(t + 100ms, true);
         REQUIRE_EQ(fast->rate, 3.0);
         REQUIRE_EQ(*fast->elapsedMs, 100.0);
-        REQUIRE_EQ(*d.Resolve(t + 200ms, true)->elapsedMs, 400.0);
-        REQUIRE_EQ(d.Resolve(t + 5100ms, true)->rate, 1.0);
+        REQUIRE((*d.Resolve(t + 200ms, true)->elapsedMs) == (400.0));
+        REQUIRE((d.Resolve(t + 5100ms, true)->rate) == (1.0));
         REQUIRE_EQ(Activity().Count(t + 5100ms, 4000, 5000), 0u);
     }
 }
