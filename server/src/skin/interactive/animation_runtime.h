@@ -94,6 +94,7 @@ struct DecorationAnimation
         bool restartOnRepeat = false;
     };
     std::optional<std::size_t> activeInterrupt;
+    std::optional<std::uint64_t> interruptGeneration;
     std::optional<Clock::time_point> lastInterruptEvent;
     Clock::time_point interruptEpoch{};
     std::vector<SpeedInterrupt> speedInterrupts;
@@ -138,6 +139,7 @@ struct DecorationAnimation
             lastSpeedImage.reset();
             lastRule.reset();
             activeInterrupt.reset();
+            interruptGeneration.reset();
             lastInterruptEvent.reset();
             return std::nullopt;
         }
@@ -152,13 +154,25 @@ struct DecorationAnimation
             lastSpeedImage = image;
             const SpeedInterrupt *active = nullptr;
             std::optional<Clock::time_point> latest;
-            for (const auto &interrupt : speedInterrupts)
+            // Read all action timestamps under one lock. A reset/client
+            // switch between renders must never carry the previous action's epoch.
+            if (!speedInterrupts.empty())
             {
-                const auto start = DecorationKeyEvents::Active().Latest(interrupt.keys);
-                if (start && (!latest || *start > *latest))
+                const auto snapshot = DecorationKeyEvents::Active().ReadSnapshot();
+                if (!interruptGeneration || *interruptGeneration != snapshot.generation)
                 {
-                    latest = start;
-                    active = &interrupt;
+                    activeInterrupt.reset();
+                    lastInterruptEvent.reset();
+                    interruptGeneration = snapshot.generation;
+                }
+                for (const auto &interrupt : speedInterrupts)
+                {
+                    const auto start = snapshot.Latest(interrupt.keys);
+                    if (start && (!latest || *start > *latest))
+                    {
+                        latest = start;
+                        active = &interrupt;
+                    }
                 }
             }
             // A later interrupt supersedes an earlier one; do not resume older actions.
