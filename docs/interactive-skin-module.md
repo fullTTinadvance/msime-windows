@@ -168,3 +168,22 @@ time_rules = [
 - For a candidate scene with free decorations, preserve the normal content-width budget and add the actual frame/decoration reserve separately. Measure again at the final card width to account for wrapped preedit. Use the monitor work-area height instead of half-screen height for the decorated host, and avoid reapplying the half-screen clamp at placement.
 - If the screen cannot fit the whole requested reserve, reduce reserve proportionally before compressing the text card; very large mascots can be cropped near the screen edge. Clip the card's content at its bounds as a final safeguard. Extremely long preedit or candidate pages larger than the entire screen still need separate overflow/pagination work; do not silently change candidate indexing.
 - Ordinary skins without free decorations retain the existing host sizing policy. No changes to P5 cancellation or the input engine. Added regression tests for removed controls and the padding budget; Windows interaction and long-text visual regression still require device testing.
+
+
+## P7: performance, isolation and focused regression checks
+
+P6.1 device baseline: commit 43c9d6f2ea58a5002958c5fc08a6a7d7b48ffcb3, Dev build #115; user reported 12/12 focused checks passed. No new interaction or private skin assets in this stage.
+
+- Still-image LRU: 64 entries rather than 4, with 32 MiB ordinary-image pixel budget per DeviceResources. A single oversized image remains displayable; this is not a hard process memory cap. The separate 64 MiB animation budget is unchanged. Both still-image byte accounting and cached entries are cleared on skin reload or target discard.
+- Interrupt selection takes a consistent timestamp snapshot. A key-state generation changes on reset, binding configuration or enable-state change; an interrupt following a reset starts a new clock even if no frame was painted between the reset and the next key. No text/history storage is introduced.
+- A user skin-settings file over 1 MiB is ignored in favor of defaults; syntax errors and invalid fields already fall back via the existing loader. This is a local configuration guard, not a complete sandbox for arbitrary image assets.
+- Standalone tests compile real runtime headers twice, with MSIME_ENABLE_INTERACTIVE_SKINS=0 and =1. Dev build runs them with sanitizers on Linux; the normal Windows product build still defaults to ON. Manual workflow_dispatch with component=server (or all for an installer) and interactive_skins=false builds the complete Windows target with extensions disabled. Ordinary animated images remain supported. The runtime OFF test is not equivalent to a successful complete Windows OFF build.
+- Remaining: measure cache hit rate and GPU/CPU memory under long-running Windows use; review combined animated working sets exceeding the animation budget; validate the full OFF build, high-DPI and multi-monitor placement, and malformed settings on Windows. Existing extreme whole-screen content overflow limitation remains. No changes to cancelled P5, no new click actions, no upstream PR.
+
+Local focused test command:
+
+```sh
+cmake -S server/tests/interactive_skin -B build-skin-runtime -DMSIME_SKIN_TEST_SANITIZE=ON
+cmake --build build-skin-runtime
+ctest --test-dir build-skin-runtime --output-on-failure
+```
