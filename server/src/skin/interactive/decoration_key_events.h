@@ -4,6 +4,7 @@
 #include <atomic>
 #include <bitset>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -44,7 +45,10 @@ class State
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (enabled_.exchange(enabled) != enabled)
+        {
             last_.fill(std::nullopt);
+            ++generation_;
+        }
     }
 
     void Configure(const std::vector<unsigned> &keys)
@@ -52,6 +56,7 @@ class State
         std::lock_guard<std::mutex> lock(mutex_);
         keys_.reset();
         last_.fill(std::nullopt);
+        ++generation_;
         for (const auto key : keys)
             if (key > 0 && key < keys_.size()) keys_.set(key);
     }
@@ -60,6 +65,7 @@ class State
     {
         std::lock_guard<std::mutex> lock(mutex_);
         last_.fill(std::nullopt);
+        ++generation_;
     }
 
     void Note(unsigned key, Time now)
@@ -67,6 +73,30 @@ class State
         std::lock_guard<std::mutex> lock(mutex_);
         if (Enabled() && key > 0 && key < keys_.size() && keys_.test(key))
             last_[key] = now;
+    }
+
+    struct Snapshot
+    {
+        std::uint64_t generation = 0;
+        std::array<std::optional<Time>, 256> last{};
+        std::optional<Time> Latest(const std::vector<unsigned> &keys) const
+        {
+            std::optional<Time> latest;
+            for (const auto key : keys)
+                if (key > 0 && key < last.size() && last[key] && (!latest || *last[key] > *latest))
+                    latest = last[key];
+            return latest;
+        }
+    };
+
+    Snapshot ReadSnapshot()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        Snapshot snapshot;
+        snapshot.generation = generation_;
+        if (Enabled())
+            snapshot.last = last_;
+        return snapshot;
     }
 
     std::optional<Time> Latest(const std::vector<unsigned> &keys)
@@ -86,6 +116,7 @@ class State
     std::atomic<bool> enabled_{true};
     std::mutex mutex_;
     std::bitset<256> keys_;
+    std::uint64_t generation_ = 0;
     std::array<std::optional<Time>, 256> last_{};
 };
 
