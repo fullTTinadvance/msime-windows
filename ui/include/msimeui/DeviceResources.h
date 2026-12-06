@@ -201,6 +201,7 @@ class DeviceResources
         std::wstring filePath;
         D2D1_SIZE_F size = {};
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
+        uint64_t bytes = 0;
     };
 
     struct AnimatedBitmapEntry
@@ -217,7 +218,10 @@ class DeviceResources
     void RememberStillImage(const std::wstring &filePath);
     void TrimAnimatedBitmaps(size_t incoming);
 
-    static constexpr size_t kMaxCachedBitmaps = 4;
+    // Free decorations can use up to 48 independent layers. A four-entry
+    // cache thrashes when rendering a full scene in the same order each frame.
+    static constexpr size_t kMaxCachedBitmaps = 64;
+    static constexpr uint64_t kStaticBitmapBudget = 32ULL * 1024 * 1024;
     static constexpr size_t kDefaultAnimatedBitmapBudget = 64ULL * 1024 * 1024;
     static constexpr size_t kMaxRememberedStillImages = 64;
     static constexpr size_t kMaxCachedSvgBitmaps = 96;
@@ -269,6 +273,7 @@ class DeviceResources
     uint64_t frame_ = 0;
     std::vector<TextFormatCacheEntry> textFormatCache_;
     std::vector<BitmapCacheEntry> bitmapCache_;
+    uint64_t bitmapBytes_ = 0;
     std::vector<SvgCacheEntry> svgCache_;
     std::vector<RectF> clipStack_;
     // Animated images, decoded once per device. Paths found to be still images are
