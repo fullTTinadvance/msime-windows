@@ -409,8 +409,8 @@ TEST_CASE(interactive_skin_module_toggle_preserves_idle_and_clears_key_state)
         REQUIRE_EQ(*jump->path, std::wstring(L"jump"));
         REQUIRE(!trigger.Resolve(now + 500ms, true)->path);
         REQUIRE(!trigger.Resolve(now, false));
-        REQUIRE_EQ(*playlist.Resolve(now, true)->path, std::wstring(L"idle"));
-        REQUIRE_EQ(*playlist.Resolve(now + 100ms, true)->path, std::wstring(L"other"));
+        REQUIRE((*playlist.Resolve(now, true)->path) == (std::wstring(L"idle")));
+        REQUIRE((*playlist.Resolve(now + 100ms, true)->path) == (std::wstring(L"other")));
         SetEnabled(false);
         NoteKey(65);
         REQUIRE(!Enabled());
@@ -570,12 +570,12 @@ TEST_CASE(typing_speed_runtime_preserves_phase_and_resumes_after_interrupt)
         REQUIRE(fast.has_value());
         REQUIRE_EQ(fast->rate, 3.0);
         REQUIRE_EQ(*fast->elapsedMs, 100.0);
-        REQUIRE_EQ(*decoration.Resolve(t + 200ms, true)->elapsedMs, 400.0);
+        REQUIRE((*decoration.Resolve(t + 200ms, true)->elapsedMs) == (400.0));
         DecorationKeyEvents::Active().Note(13, t + 210ms);
-        REQUIRE_EQ(*decoration.Resolve(t + 210ms, true)->path, std::wstring(L"enter"));
+        REQUIRE((*decoration.Resolve(t + 210ms, true)->path) == (std::wstring(L"enter")));
         DecorationKeyEvents::Active().Note(8, t + 220ms);
-        REQUIRE_EQ(*decoration.Resolve(t + 220ms, true)->path, std::wstring(L"backspace"));
-        REQUIRE_EQ(*decoration.Resolve(t + 720ms, true)->path, std::wstring(L"dance"));
+        REQUIRE((*decoration.Resolve(t + 220ms, true)->path) == (std::wstring(L"backspace")));
+        REQUIRE((*decoration.Resolve(t + 720ms, true)->path) == (std::wstring(L"dance")));
         const auto idle = decoration.Resolve(t + 5200ms, true);
         REQUIRE_EQ(idle->rate, 1.0);
         SetEnabled(false);
@@ -671,15 +671,15 @@ TEST_CASE(schedule_runtime_uses_first_match_and_restarts_on_rule_change)
     const auto t = Clock::time_point{} + 100s;
     if constexpr (kCompiled)
     {
-        REQUIRE_EQ(*dec.ResolveTime(t, 1080)->path, std::wstring(L"daily"));
+        REQUIRE((*dec.ResolveTime(t, 1080)->path) == (std::wstring(L"daily")));
         auto reminder = dec.ResolveTime(t + 30s, 1080);
         REQUIRE_EQ(*reminder->path, std::wstring(L"offwork"));
         REQUIRE_EQ(reminder->epoch, t + 30s);
-        REQUIRE_EQ(dec.ResolveTime(t + 31s, 1080)->epoch, t + 30s);
+        REQUIRE((dec.ResolveTime(t + 31s, 1080)->epoch) == (t + 30s));
         Activity().Note(t + 32s);
-        REQUIRE_EQ(*dec.ResolveTime(t + 32s, 1080)->path, std::wstring(L"daily"));
-        REQUIRE_EQ(*dec.ResolveTime(t + 62s, 1080)->path, std::wstring(L"offwork"));
-        REQUIRE_EQ(*dec.ResolveTime(t + 63s, 1140)->path, std::wstring(L"daily"));
+        REQUIRE((*dec.ResolveTime(t + 32s, 1080)->path) == (std::wstring(L"daily")));
+        REQUIRE((*dec.ResolveTime(t + 62s, 1080)->path) == (std::wstring(L"offwork")));
+        REQUIRE((*dec.ResolveTime(t + 63s, 1140)->path) == (std::wstring(L"daily")));
         SetEnabled(false);
         REQUIRE(!dec.Resolve(t + 64s, true));
     }
@@ -705,7 +705,7 @@ TEST_CASE(typing_speed_interrupt_repeats_extend_without_rewind)
     if constexpr (kCompiled)
     {
         DecorationKeyEvents::Active().Note(8, t);
-        REQUIRE_EQ(dec.Resolve(t, true)->epoch, t);
+        REQUIRE((dec.Resolve(t, true)->epoch) == (t));
         for (int i = 1; i <= 20; ++i)
         {
             const auto now = t + i * 80ms;
@@ -714,23 +714,23 @@ TEST_CASE(typing_speed_interrupt_repeats_extend_without_rewind)
             REQUIRE_EQ(*frame->path, std::wstring(L"delete"));
             REQUIRE_EQ(frame->epoch, t);
         }
-        REQUIRE_EQ(*dec.Resolve(t + 2099ms, true)->path, std::wstring(L"delete"));
-        REQUIRE_EQ(*dec.Resolve(t + 2100ms, true)->path, std::wstring(L"dance"));
+        REQUIRE((*dec.Resolve(t + 2099ms, true)->path) == (std::wstring(L"delete")));
+        REQUIRE((*dec.Resolve(t + 2100ms, true)->path) == (std::wstring(L"dance")));
         DecorationKeyEvents::Active().Note(8, t + 2200ms);
-        REQUIRE_EQ(dec.Resolve(t + 2200ms, true)->epoch, t + 2200ms);
+        REQUIRE((dec.Resolve(t + 2200ms, true)->epoch) == (t + 2200ms));
         DecorationKeyEvents::Active().Note(13, t + 2300ms);
-        REQUIRE_EQ(*dec.Resolve(t + 2300ms, true)->path, std::wstring(L"enter"));
-        REQUIRE_EQ(dec.Resolve(t + 2300ms, true)->epoch, t + 2300ms);
+        REQUIRE((*dec.Resolve(t + 2300ms, true)->path) == (std::wstring(L"enter")));
+        REQUIRE((dec.Resolve(t + 2300ms, true)->epoch) == (t + 2300ms));
         DecorationKeyEvents::Active().Note(13, t + 2400ms);
-        REQUIRE_EQ(dec.Resolve(t + 2400ms, true)->epoch, t + 2400ms);
+        REQUIRE((dec.Resolve(t + 2400ms, true)->epoch) == (t + 2400ms));
         ResetKeys();
-        REQUIRE_EQ(*dec.Resolve(t + 2450ms, true)->path, std::wstring(L"dance"));
+        REQUIRE((*dec.Resolve(t + 2450ms, true)->path) == (std::wstring(L"dance")));
         DecorationKeyEvents::Active().Note(8, t + 2500ms);
-        REQUIRE_EQ(dec.Resolve(t + 2500ms, true)->epoch, t + 2500ms);
+        REQUIRE((dec.Resolve(t + 2500ms, true)->epoch) == (t + 2500ms));
         // A fresh event after a full inactive interval restarts, even if no
         // frame was rendered during that interval.
         DecorationKeyEvents::Active().Note(8, t + 3200ms);
-        REQUIRE_EQ(dec.Resolve(t + 3200ms, true)->epoch, t + 3200ms);
+        REQUIRE((dec.Resolve(t + 3200ms, true)->epoch) == (t + 3200ms));
     }
 }
 
@@ -825,7 +825,7 @@ allow_scale = true
     REQUIRE_EQ(untouched->freeDecorations[0].widthDip, 20.0);
     REQUIRE_EQ(untouched->freeDecorations[0].timeRules[0].startMinute, 480);
     REQUIRE(SaveUserSettings(root, *original, UserSkinSettings{}));
-    REQUIRE_EQ(LoadUserSettings(root, *original).scalePercent, 100);
+    REQUIRE((LoadUserSettings(root, *original).scalePercent) == (100));
     REQUIRE(LoadUserSettings(root, *original).times.empty());
     std::error_code ec;
     std::filesystem::remove_all(root.parent_path() / L"skin-settings", ec);
