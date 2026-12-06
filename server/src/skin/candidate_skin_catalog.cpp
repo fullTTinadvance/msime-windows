@@ -1389,6 +1389,12 @@ UserSkinSettings LoadUserSettings(const std::filesystem::path &skinsRoot, const 
         return settings;
     try
     {
+        // The user override is small even at the maximum supported rule
+        // count. Reject accidental huge/corrupt files before parsing them.
+        std::error_code sizeError;
+        const auto bytes = std::filesystem::file_size(path, sizeError);
+        if (sizeError || bytes > 1024ULL * 1024)
+            return settings;
         const auto parsed = ParseManifest(path);
         if (!parsed)
             return settings;
