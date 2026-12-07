@@ -142,6 +142,23 @@ strings = "あ亜".encode()
     # 它若经 app_data 暂存，就得进 IsShippedAppDataItem 名单，卸载会把整个 skins 带走。
     if (Test-Path (Join-Path $installer 'app_data/skins')) { throw 'Default skin settings were staged under app_data' }
     $issText = [IO.File]::ReadAllText((Join-Path $installer 'msime_setup.iss'))
+    # Personal skin overrides are user data, not shipped resources.
+    if (Test-Path (Join-Path $installer 'app_data/skin-settings')) { throw 'Packaged personal skin settings' }
+    $skinDirectoryBody = [regex]::Match($issText, '(?s)function IsUserSkinDirectory\(.*?\r?\nend;').Value
+    $preservedBody = [regex]::Match($issText, '(?s)function IsPreservedAppDataItem\(.*?\r?\nend;').Value
+    $migrationBody = [regex]::Match($issText, '(?s)function MigrateUserDataDir\(.*?\r?\nend;').Value
+    if ($skinDirectoryBody -notmatch "CompareText\(FileName, 'skin-settings'\)" -or
+        $preservedBody -notmatch 'IsUserSkinDirectory\(FileName\)') {
+        throw 'Personal skin settings must survive full upgrades'
+    }
+    if ($migrationBody -notmatch "AddBackslash\(OldDir\) \+ 'skin-settings" -or
+        $migrationBody -notmatch "AddBackslash\(NewDir\) \+ 'skin-settings") {
+        throw 'Personal skin settings must migrate with the data directory'
+    }
+    if ($issText -notmatch 'Excludes: "[^"]*\\skin-settings\\\*') {
+        throw 'Installer must not overwrite personal skin settings from app_data'
+    }
+
     # 内置皮肤清单承载出厂外观，每次安装都要整份覆盖，否则老用户永远拿不到外观修正。
     if ($issText -notmatch '(?s)Source: "\{#MySourceRoot\}\\default_skins\\\*";[^\r\n]*\\\s*DestDir: "\{code:GetDataDir\}\\skins\\default";[^\r\n]*\\\s*Flags: ignoreversion') {
         throw 'Default skin manifests must be installed to skins\default with ignoreversion (overwritten on every install)'
