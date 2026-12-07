@@ -1,4 +1,4 @@
-name: Dev build
+name: Dev build (OFF validation)
 
 # Development builds for contributors. The point is that a newcomer does not install vcpkg,
 # Boost, Inno Setup and the Windows SDK to try a change; the runner builds, packages and signs,
@@ -85,7 +85,7 @@ jobs:
           ctest --test-dir build-skin-runtime --output-on-failure
   tip:
     name: TSF ${{ matrix.name }}
-    if: ${{ (inputs.component || 'all') == 'all' || (inputs.component || 'all') == 'tip' }}
+    if: ${{ false }}
     runs-on: windows-2025
     timeout-minutes: 60
     strategy:
@@ -154,7 +154,7 @@ jobs:
           if-no-files-found: error
 
   server:
-    name: Server
+    name: Server (full Windows OFF validation)
     if: ${{ (inputs.component || 'all') == 'all' || (inputs.component || 'all') == 'server' }}
     runs-on: windows-2025
     timeout-minutes: 90
@@ -207,7 +207,7 @@ jobs:
         run: |
           $display = python scripts/dev-build-version.py --display
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $interactive = if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.interactive_skins }}' -eq 'false') { 'OFF' } else { 'ON' }
+          $interactive = 'OFF'
           $cmakeArgs = @(
             '-S', 'server', '-B', 'server/build-release', '-G', 'Ninja Multi-Config',
             "-DMSIME_ENABLE_INTERACTIVE_SKINS=$interactive",
@@ -261,6 +261,7 @@ jobs:
           if ($targets.Count -eq 0) { throw 'No EXE or DLL found to sign under server/build-release/bin/Release.' }
           ./installer/sign-dev-build.ps1 -FilePath $targets
       - name: Upload the Server build
+        if: ${{ false }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dev-server
@@ -283,7 +284,7 @@ jobs:
     needs: [tip, server]
     # Only component=all produces an installer: packaging needs both TSF architectures and the
     # Server, so there is no meaningful way to package a single-component run.
-    if: ${{ !cancelled() && needs.tip.result == 'success' && needs.server.result == 'success' && (inputs.component || 'all') == 'all' }}
+    if: ${{ false }}
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
