@@ -176,7 +176,7 @@ Source: "{#MySourceRoot}\app_data\assets\settings\*"; \
 #else
 ; 包内故意不带 config.toml。通配复制再排除一次，防止以后又把用户配置打进包内。
 Source: "{#MySourceRoot}\app_data\*"; DestDir: "{code:GetDataDir}"; \
-    Excludes: "\config.toml,\config.base.toml,\config.default.toml"; \
+    Excludes: "\config.toml,\config.base.toml,\config.default.toml,\skin-settings\*"; \
     Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 
 ; msime.db、english.db、others.db、dict_japanese.dat 以文本源进包（SQLite 页和索引压不动，这样小约 40 MB），
@@ -823,7 +823,8 @@ end;
 function IsUserSkinDirectory(const FileName: String): Boolean;
 begin
   { 外部皮肤在 %LOCALAPPDATA%\metasequoiaime\skins，升级安装不得清掉。}
-  Result := CompareText(FileName, 'skins') = 0;
+  Result := (CompareText(FileName, 'skins') = 0) or
+    (CompareText(FileName, 'skin-settings') = 0);
 end;
 
 function IsUserSyncStateFile(const FileName: String): Boolean;
@@ -1194,7 +1195,7 @@ end;
   skins 里分不清哪些是外部皮肤、哪些是别人的东西，宁可留下。}
 procedure DeleteKnownAppDataDir(const ItemPath, FileName: String);
 begin
-  if CompareText(FileName, 'skins') = 0 then
+  if IsUserSkinDirectory(FileName) then
   begin
     { 只删空目录。}
   end
@@ -1548,6 +1549,30 @@ begin
   Result := ConfigMigrationProblem(OldDir, NewDir);
   if Result <> '' then
     exit;
+
+  { 个人皮肤覆盖是用户数据。先复制，后续迁移全部成功才按旧目录所有权规则清理。
+    目标已有个人设置时不静默覆盖，提示用户先备份并处理冲突。}
+  if not DirectoryIsEmpty(AddBackslash(OldDir) + 'skin-settings') then
+  begin
+    if not DirectoryIsEmpty(AddBackslash(NewDir) + 'skin-settings') then
+    begin
+      Result := '新旧数据目录均存在个人皮肤设置。请先备份并处理 skin-settings 目录冲突，再重试安装。';
+      exit;
+    end;
+    if not Exec(
+      ExpandConstant('{sys}\robocopy.exe'),
+      '"' + AddBackslash(OldDir) + 'skin-settings" "' + AddBackslash(NewDir) + 'skin-settings" ' +
+      '/E /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    ) or (ResultCode >= 8) then
+    begin
+      Result := '无法复制个人皮肤设置。原目录中的 skin-settings 仍保留，请检查目标目录并重试。';
+      exit;
+    end;
+  end;
 
   Log('Migrating user data from ' + OldDir + ' to ' + NewDir);
   ForceDirectories(NewDir);
