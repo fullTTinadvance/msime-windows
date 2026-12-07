@@ -187,3 +187,8 @@ cmake -S server/tests/interactive_skin -B build-skin-runtime -DMSIME_SKIN_TEST_S
 cmake --build build-skin-runtime
 ctest --test-dir build-skin-runtime --output-on-failure
 ```
+
+
+### P7.1: preserve user skin overrides across upgrades
+
+P7 device test: 11/13 confirmed; user reported role and time settings reset after an upgrade. The full installer cleaned unlisted data-directory entries in exclusively owned data directories, including the P6 `skin-settings` folder. The directory is now classified as user skin data and excluded from app_data payload copies. Shared-directory removal leaves nonempty skin folders alone. On data-directory relocation, copy overrides before other user data moves; refuse to overwrite a nonempty destination override folder or proceed on copy failure. Resolve conflicts (including a partial copy from a failed migration) by backing up both folders before retrying. Normal same-path upgrades do not run that copy. Packaging policy assertions were added to installer/tests/package-files.ps1. Existing deleted settings cannot be reconstructed by this change; back up the current overrides before testing the new installer. Full installer upgrade and relocation behavior still require Windows verification.
