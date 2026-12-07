@@ -1,4 +1,4 @@
-# 交互式皮肤模块（P2.5，实验性）
+# 交互式皮肤模块（实验性扩展）
 
 ## 目标与边界
 
@@ -65,7 +65,7 @@ duration_ms = 500
 - 运行 Server 的现有测试套件，含配置解析、开关回归与模板迁移用例。
 - 分别验证 ON/OFF 构建；ON 下用合规自制素材检查随机、按键、关闭、再次启用，关闭时普通动画继续。
 - 实机验证重启后开关状态、主题/布局变更、快速输入、敏感字段、旧皮肤和性能。
-- P5 字数养成已按需求取消；P6 采用角色默认开放的通用设置，挂件点击交互后续实现。
+- P5 字数养成已按需求取消；P6 采用角色默认开放的通用设置，挂件点击交互暂缓。
 - 上游合入前应审查格式、线程和性能，移除 Fork 专用 CI 改动，准备原创/可再分发演示素材，不提交付费皮肤。
 
 ## P3：打字速度感应
@@ -94,7 +94,7 @@ interrupts = [
 - 统计仅使用输入法 Server 已接受的字母、数字、回车、退格按键（按键事件，而非搜狗的原始释放事件）；使用 100ms 分桶的近似滑动窗口，正常情况下每帧或至多约 50ms 复查档位。无全局键盘监听，无文本或历史键序列，无持久化。
 - 切换到不含速度挂件的皮肤、禁用交互模块或原有敏感字段/客户端切换清理逻辑会停止或清理计数。关闭后沿用默认 image 的普通动图播放。
 - 不同速度挂件共用聚合计数，但每个具有独立播放相位。Windows 渲染采样及下一帧截止时间按实际播放倍率换算。换图时重启该图自身播放相位。
-- P3 新增 `typing_speed.h`、配置校验、速度档位与特殊动作测试。不包含 P4 时段感应或 P5 持久化字数余额；英文直通输入仍不保证覆盖。实际帧率受系统定时器、渲染刷新率和源动图限制。
+- P3 新增 `typing_speed.h`、配置校验、速度档位与特殊动作测试。P4 时段感应见下节；不包含 P5 持久化字数余额；英文直通输入仍不保证覆盖。实际帧率受系统定时器、渲染刷新率和源动图限制。
 
 
 ## P4：本地时段、空闲与每日限时提醒
@@ -116,7 +116,7 @@ time_rules = [
 - `idle_ms` 可选，0–86400000；未指定等同 0。仅统计现有 IME 接受的输入事件，使用单调时钟。无历史键序列或文本。无输入记录时从首次空闲规则评估起算；关闭模块或现有敏感字段/客户端切换清理逻辑会重置空闲状态。
 - `typing_speed` 也可添加相同的 `time_rules`，优先级为当前有效特殊按键动画 > 首条匹配时段规则 > 打字速度动画。规则退出恢复 P3 播放相位；换规则启动独立图像时钟。无规则命中时 schedule 使用默认图。
 - 时间规则读取 Windows 本地系统时间，不依赖网络；候选窗显示时最多约 250ms 复查（动画帧可能更频繁）。规则只控制已有挂件，不在候选窗隐藏时主动弹窗，也不全局监听键盘。休眠、切换时区、系统时钟变化后下一次绘制重新计算。
-- 下班提醒可用 1080–1140（18:00–19:00）和 30000ms 空闲条件。输入使提醒消失，到期退出。任意时段可通过 manifest 调整；专用设置 UI、手动模式、独立倒计时/兑换存档留待 P5/P6。
+- 下班提醒可用 1080–1140（18:00–19:00）和 30000ms 空闲条件。输入使提醒消失，到期退出。任意时段可通过 manifest 调整；专用设置 UI 和手动模式见 P6；兑换存档已取消。
 - 开发版证书导入脚本增加 UTF-8 BOM，以兼容 Windows PowerShell 5.1。新电脑先核对同一 build 的证书与安装器，管理员 PowerShell 运行 `import-dev-trust.ps1`；不关闭 UAC 或防护软件。每次 build 证书可能变化。此为测试机工作流，不自动植入系统信任。
 
 
@@ -192,3 +192,14 @@ ctest --test-dir build-skin-runtime --output-on-failure
 ### P7.1: preserve user skin overrides across upgrades
 
 P7 device test: 11/13 confirmed; user reported role and time settings reset after an upgrade. The full installer cleaned unlisted data-directory entries in exclusively owned data directories, including the P6 `skin-settings` folder. The directory is now classified as user skin data and excluded from app_data payload copies. Shared-directory removal leaves nonempty skin folders alone. On data-directory relocation, copy overrides before other user data moves; refuse to overwrite a nonempty destination override folder or proceed on copy failure. Resolve conflicts (including a partial copy from a failed migration) by backing up both folders before retrying. Normal same-path upgrades do not run that copy. Packaging policy assertions were added to installer/tests/package-files.ps1. Existing deleted settings cannot be reconstructed by this change; back up the current overrides before testing the new installer. Full installer upgrade and relocation behavior still require Windows verification.
+
+
+## P8：合并前审查（2026-12-07）
+
+- 实机稳定基线：P7.1，Dev build #127，源码 7d401e07da148f26798a75b8b3f9a1c48a5b0690；同目录覆盖升级配置保留 6/6 通过。编译、独立运行时 ON/OFF 测试及 Windows 集成 CTest 均无失败；集成套件存在跳过项，不能宣称每个测试均已执行。
+- 完整 Windows OFF 验证单独放在 `validation/interactive-skins-off`，从 P7.1 文档提交 2ee12da7e3475285531fdbb9158d99774f164ef5 建立。仅改变验证分支 CI 参数，跳过 TSF 和安装包重复构建；不覆盖日常使用的 ON 分支。待实际 CI 结果。
+- 开关语义：编译 OFF 不应用个人交互覆盖；运行时 OFF 停止交互调度及输入计数，但已经应用的角色默认图、尺寸等个人外观覆盖可以继续保留。普通动图不依赖交互开关。
+- 资源审查：本分支对初始上游基线的 44 个变更文件均为源码、配置、CI、测试或文档；净差异中无 PNG、APNG、GIF、SSF 或皮肤压缩包，也无 P5 余额模块。净差异检查不等价于完整历史扫描。正式提交前仍需逐提交检查，或仅从审查过的净差异创建干净分支。
+- 上游基线 ca565ea47fc9411a7fd6a3d8a14c323970110a18；当前上游 develop ac23f1d11ea6075eaefdcdb600c7f95128cb077d，新增 20 个提交，19 个文件与本分支变更相交。尤其 #1708 引入 ComputeCandidateLayoutLimits、竖排高度比例和垂直分页；P6.1 的半屏预算、二次测量和裁剪策略不能直接替换上游新策略。优先使用上游布局/分页入口，再加入装饰空间预算，并重跑横竖排、长预编辑、200% 缩放及屏幕边缘测试。
+- 建议在独立集成分支整理可审查提交：通用 UI 生命周期修复及测试；图片缓存与按预算取帧；交互运行时及配置解析；设置界面及升级保留；文档和原创/可再分发示例。Fork 专用 CI 及开发证书 BOM 修复不混入功能 PR（如需要可单独提出）。不要提交付费素材、P5 试验历史、私有配置或签名私钥。
+- 仍需验证：完整 Windows OFF 构建结果、高 DPI/多显示器、换数据目录迁移、上游适配后的回归；没有执行上游合并或发起 PR。
