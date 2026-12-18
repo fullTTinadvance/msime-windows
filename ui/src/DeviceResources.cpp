@@ -1,3 +1,4 @@
+#include <cmath>
 #include "msimeui/DeviceResources.h"
 
 #include "msimeui/Fonts.h"
@@ -276,6 +277,7 @@ std::optional<DeviceResources::AnimationClock::time_point> DeviceResources::GetN
 void DeviceResources::ClearImageCaches()
 {
     bitmapCache_.clear();
+    bitmapBytes_ = 0;
     animatedCache_.clear();
     animatedBytes_ = 0;
     stillImagePaths_.clear();
@@ -376,6 +378,25 @@ DeviceResources::AnimatedBitmapEntry *DeviceResources::FindOrLoadAnimation(const
 
 ID2D1Bitmap *DeviceResources::GetImageFrame(const std::wstring &filePath, D2D1_SIZE_F *size)
 {
+    return GetImageFrameAt(filePath, animationEpoch_, size);
+}
+
+DeviceResources::AnimationClock::time_point DeviceResources::GetFrameTime() const
+{
+    return frameTime_.value_or(AnimationClock::now());
+}
+
+void DeviceResources::RequestAnimationDeadline(AnimationClock::time_point deadline)
+{
+    if (animationsEnabled_ && (!nextAnimationDeadline_ || deadline < *nextAnimationDeadline_))
+    {
+        nextAnimationDeadline_ = deadline;
+    }
+}
+
+ID2D1Bitmap *DeviceResources::GetImageFrameAt(const std::wstring &filePath, AnimationClock::time_point epoch,
+                                             D2D1_SIZE_F *size)
+{
     if (filePath.empty() || !GetRenderTarget())
     {
         return nullptr;
@@ -396,18 +417,49 @@ ID2D1Bitmap *DeviceResources::GetImageFrame(const std::wstring &filePath, D2D1_S
     {
         *size = entry->size;
     }
-    const AnimationClock::time_point now = frameTime_.value_or(AnimationClock::now());
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - animationEpoch_).count();
+    const AnimationClock::time_point now = GetFrameTime();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - epoch).count();
     const AnimationTimeline::Sample sample =
         entry->timeline.SampleAt(static_cast<uint64_t>((std::max)(elapsed, static_cast<decltype(elapsed)>(0))));
     if (sample.nextChangeMs)
     {
-        const AnimationClock::time_point deadline =
-            animationEpoch_ + std::chrono::milliseconds(static_cast<int64_t>(*sample.nextChangeMs));
-        if (!nextAnimationDeadline_ || deadline < *nextAnimationDeadline_)
-        {
-            nextAnimationDeadline_ = deadline;
-        }
+        RequestAnimationDeadline(epoch + std::chrono::milliseconds(static_cast<int64_t>(*sample.nextChangeMs)));
+    }
+    return entry->frames[(std::min)(sample.frameIndex, entry->frames.size() - 1)].Get();
+}
+
+ID2D1Bitmap *DeviceResources::GetImageFrameScaled(const std::wstring &filePath, double elapsedMs, double rate,
+                                                 D2D1_SIZE_F *size)
+{
+    if (filePath.empty() || !GetRenderTarget())
+    {
+        return nullptr;
+    }
+    // Without animations an image is exactly what a still decoder shows: the APNG default image,
+    // the first GIF frame. Nothing animated is decoded or kept on the GPU for it.
+    if (!animationsEnabled_)
+    {
+        return GetBitmapFromFile(filePath, size);
+    }
+    AnimatedBitmapEntry *entry = FindOrLoadAnimation(filePath);
+    if (!entry)
+    {
+        return GetBitmapFromFile(filePath, size);
+    }
+    entry->lastFrame = frame_;
+    if (size)
+    {
+        *size = entry->size;
+    }
+    const AnimationClock::time_point now = GetFrameTime();
+    const auto elapsed = static_cast<uint64_t>((std::max)(0.0, elapsedMs));
+    const AnimationTimeline::Sample sample =
+        entry->timeline.SampleAt(elapsed);
+    if (sample.nextChangeMs)
+    {
+        const double remaining = (std::max)(0.0, static_cast<double>(*sample.nextChangeMs) - elapsedMs);
+        const auto delay = static_cast<int64_t>(std::ceil(remaining / (std::max)(0.25, rate)));
+        RequestAnimationDeadline(now + std::chrono::milliseconds((std::max)(int64_t{1}, delay)));
     }
     return entry->frames[(std::min)(sample.frameIndex, entry->frames.size() - 1)].Get();
 }
@@ -1097,6 +1149,7 @@ void DeviceResources::DiscardTarget()
     d3dDevice_.Reset();
     brushCache_.clear();
     bitmapCache_.clear();
+    bitmapBytes_ = 0;
     svgCache_.clear();
     animatedCache_.clear();
     animatedBytes_ = 0;
@@ -1311,10 +1364,19 @@ ID2D1Bitmap *DeviceResources::GetBitmapFromFile(const std::wstring &filePath, D2
     entry.size = entry.bitmap->GetSize();
     // 位图按原始分辨率解码成 32bpp，调用方每帧按路径重新取、不持有指针，所以超出上限时
     // 丢掉最久没用的只是下次重新解码。不设上限的话，换过的皮肤图会一直留到设备重建。
-    if (bitmapCache_.size() >= kMaxCachedBitmaps)
+    const auto pixelSize = entry.bitmap->GetPixelSize();
+    entry.bytes = static_cast<uint64_t>(pixelSize.width) * pixelSize.height * 4ULL;
+    // Keep at most 32 MiB of ordinary still images and 64 entries. Retain
+    // a single oversized image (as before) so it can still be displayed.
+    while (!bitmapCache_.empty() &&
+           (bitmapCache_.size() >= kMaxCachedBitmaps ||
+            entry.bytes > kStaticBitmapBudget ||
+            bitmapBytes_ > kStaticBitmapBudget - entry.bytes))
     {
+        bitmapBytes_ -= bitmapCache_.front().bytes;
         bitmapCache_.erase(bitmapCache_.begin());
     }
+    bitmapBytes_ += entry.bytes;
     bitmapCache_.push_back(std::move(entry));
     if (size)
     {

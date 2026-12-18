@@ -1,3 +1,4 @@
+#include "skin/interactive/decoration_key_events.h"
 #include "skin/candidate_skin_catalog.h"
 
 #include <toml++/toml.h>
@@ -1353,6 +1354,236 @@ bool Supports(const Package &package, const std::string &layout, const std::stri
            std::find(package.themes.begin(), package.themes.end(), theme) != package.themes.end();
 }
 
+namespace
+{
+std::filesystem::path UserSkinSettingsPath(const std::filesystem::path &skinsRoot, const Package &package)
+{
+    if (!IsSafeId(package.id) || IsBuiltIn(package.id))
+        return {};
+    return skinsRoot.parent_path() / L"skin-settings" / std::filesystem::u8path(package.id + ".toml");
+}
+
+bool ValidTimeOverride(const UserSkinSettings::TimeOverride &rule)
+{
+    return rule.startMinute >= 0 && rule.startMinute < 1440 &&
+           rule.endMinute >= 0 && rule.endMinute <= 1440 &&
+           rule.startMinute != rule.endMinute && rule.idleMs >= 0 && rule.idleMs <= 86400000;
+}
+
+bool ValidRole(const FreeDecoration &dec, const std::string &role)
+{
+    if (role == "auto")
+        return true;
+    if (role == "random")
+        return dec.roleOptions.size() > 1 && dec.speedRates.empty() && dec.triggerKeys.empty();
+    return std::any_of(dec.roleOptions.begin(), dec.roleOptions.end(),
+                       [&](const auto &option) { return option.id == role; });
+}
+} // namespace
+
+UserSkinSettings LoadUserSettings(const std::filesystem::path &skinsRoot, const Package &package)
+{
+    UserSkinSettings settings;
+    const auto path = UserSkinSettingsPath(skinsRoot, package);
+    if (path.empty())
+        return settings;
+    try
+    {
+        // The user override is small even at the maximum supported rule
+        // count. Reject accidental huge/corrupt files before parsing them.
+        std::error_code sizeError;
+        const auto bytes = std::filesystem::file_size(path, sizeError);
+        if (sizeError || bytes > 1024ULL * 1024)
+            return settings;
+        const auto parsed = ParseManifest(path);
+        if (!parsed)
+            return settings;
+        if (package.allowDecorationScale)
+        {
+            const auto value = (*parsed)["scale_percent"].value<int64_t>();
+            if (value && *value >= 50 && *value <= 200)
+                settings.scalePercent = static_cast<int>(*value);
+        }
+        if (const auto *roles = (*parsed)["roles"].as_table())
+            for (const auto &dec : package.freeDecorations)
+            {
+                if (dec.settingsId.empty() || dec.roleOptions.empty())
+                    continue;
+                const auto *node = roles->get(dec.settingsId);
+                const auto value = node ? node->value<std::string>() : std::nullopt;
+                if (value && ValidRole(dec, *value) && *value != "auto")
+                    settings.roles[dec.settingsId] = *value;
+            }
+        if (const auto *times = (*parsed)["times"].as_table())
+            for (const auto &dec : package.freeDecorations)
+                for (const auto &rule : dec.timeRules)
+                {
+                    if (rule.settingsId.empty())
+                        continue;
+                    const auto *node = times->get(rule.settingsId);
+                    const auto *table = node ? node->as_table() : nullptr;
+                    if (!table)
+                        continue;
+                    const auto start = (*table)["start_minute"].value<int64_t>();
+                    const auto end = (*table)["end_minute"].value<int64_t>();
+                    const auto idle = (*table)["idle_ms"].value<int64_t>();
+                    const auto enabled = (*table)["enabled"].value<bool>();
+                    if (start && end && idle && enabled && *start >= 0 && *start < 1440 &&
+                        *end >= 0 && *end <= 1440 && *idle >= 0 && *idle <= 86400000)
+                    {
+                        UserSkinSettings::TimeOverride value{static_cast<int>(*start), static_cast<int>(*end),
+                            static_cast<int>(*idle), *enabled};
+                        if (ValidTimeOverride(value))
+                            settings.times[rule.settingsId] = value;
+                    }
+                }
+    }
+    catch (...)
+    {
+        return UserSkinSettings{};
+    }
+    return settings;
+}
+
+bool SaveUserSettings(const std::filesystem::path &skinsRoot, const Package &package,
+                      const UserSkinSettings &settings)
+{
+    const auto path = UserSkinSettingsPath(skinsRoot, package);
+    if (path.empty() || settings.scalePercent < 50 || settings.scalePercent > 200)
+        return false;
+    try
+    {
+        toml::table data;
+        data.insert("scale_percent", package.allowDecorationScale ? settings.scalePercent : 100);
+        toml::table roles;
+        for (const auto &dec : package.freeDecorations)
+        {
+            const auto it = settings.roles.find(dec.settingsId);
+            if (!dec.settingsId.empty() && !dec.roleOptions.empty() &&
+                it != settings.roles.end() && it->second != "auto" && ValidRole(dec, it->second))
+                roles.insert(dec.settingsId, it->second);
+        }
+        data.insert("roles", std::move(roles));
+        toml::table times;
+        for (const auto &dec : package.freeDecorations)
+            for (const auto &rule : dec.timeRules)
+            {
+                if (rule.settingsId.empty() || times.contains(rule.settingsId))
+                    continue;
+                const auto it = settings.times.find(rule.settingsId);
+                if (it == settings.times.end())
+                    continue;
+                if (!ValidTimeOverride(it->second))
+                    return false;
+                toml::table value;
+                value.insert("start_minute", it->second.startMinute);
+                value.insert("end_minute", it->second.endMinute);
+                value.insert("idle_ms", it->second.idleMs);
+                value.insert("enabled", it->second.enabled);
+                times.insert(rule.settingsId, std::move(value));
+            }
+        data.insert("times", std::move(times));
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec)
+            return false;
+        auto temp = path;
+        temp += L".tmp";
+        {
+            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+            if (!out)
+                return false;
+            out << data << '\n';
+            out.close();
+            if (!out)
+            {
+                std::filesystem::remove(temp, ec);
+                return false;
+            }
+        }
+        std::filesystem::rename(temp, path, ec);
+        if (ec)
+        {
+            std::filesystem::remove(temp, ec);
+            return false;
+        }
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+void ApplyUserSettings(Package &package, const UserSkinSettings &settings)
+{
+    if (package.allowDecorationScale && settings.scalePercent >= 50 && settings.scalePercent <= 200)
+    {
+        const double scale = settings.scalePercent / 100.0;
+        for (auto &dec : package.freeDecorations)
+        {
+            dec.widthDip *= scale;
+            dec.heightDip *= scale;
+            dec.offsetXDip *= scale;
+            dec.offsetYDip *= scale;
+        }
+        for (auto *insets : {&package.outerInsetsDip, &package.outerInsetsDipHorizontal, &package.outerInsetsDipVertical})
+            if (*insets)
+            {
+                (*insets)->top *= scale;
+                (*insets)->right *= scale;
+                (*insets)->bottom *= scale;
+                (*insets)->left *= scale;
+            }
+    }
+    for (auto &dec : package.freeDecorations)
+    {
+        for (auto &rule : dec.timeRules)
+        {
+            const auto it = settings.times.find(rule.settingsId);
+            if (!rule.settingsId.empty() && it != settings.times.end() && ValidTimeOverride(it->second))
+            {
+                rule.startMinute = it->second.startMinute;
+                rule.endMinute = it->second.endMinute;
+                rule.idleMs = it->second.idleMs;
+            }
+        }
+        dec.timeRules.erase(std::remove_if(dec.timeRules.begin(), dec.timeRules.end(), [&](const auto &rule) {
+            const auto it = settings.times.find(rule.settingsId);
+            return !rule.settingsId.empty() && it != settings.times.end() &&
+                   ValidTimeOverride(it->second) && !it->second.enabled;
+        }), dec.timeRules.end());
+        if (dec.settingsId.empty() || dec.roleOptions.empty())
+            continue;
+        const auto it = settings.roles.find(dec.settingsId);
+        if (it == settings.roles.end() || it->second == "auto" || !ValidRole(dec, it->second))
+            continue;
+        if (it->second == "random")
+        {
+            dec.image = dec.roleOptions.front().image;
+            dec.animationImages.clear();
+            for (const auto &option : dec.roleOptions)
+                if (option.image != dec.image &&
+                    std::find(dec.animationImages.begin(), dec.animationImages.end(), option.image) == dec.animationImages.end())
+                    dec.animationImages.push_back(option.image);
+            dec.animationRandom = true;
+            dec.timeRules.clear();
+            continue;
+        }
+        const auto option = std::find_if(dec.roleOptions.begin(), dec.roleOptions.end(),
+            [&](const auto &entry) { return entry.id == it->second; });
+        if (option != dec.roleOptions.end())
+        {
+            dec.image = option->image;
+            if (!option->rates.empty())
+                dec.speedRates = option->rates;
+            dec.animationImages.clear();
+            if (dec.speedRates.empty())
+                dec.timeRules.clear();
+        }
+    }
+}
+
 std::optional<Package> LoadSupported(const std::filesystem::path &skinsRoot, const std::string &id,
                                      const std::string &layout, const std::string &theme)
 {
@@ -1361,6 +1592,11 @@ std::optional<Package> LoadSupported(const std::filesystem::path &skinsRoot, con
     {
         return std::nullopt;
     }
+    if constexpr (DecorationKeyEvents::kCompiled)
+        if (package && (package->allowDecorationScale || std::any_of(package->freeDecorations.begin(), package->freeDecorations.end(),
+                [](const auto &dec) { return !dec.roleOptions.empty() ||
+                    std::any_of(dec.timeRules.begin(), dec.timeRules.end(), [](const auto &rule) { return !rule.settingsId.empty(); }); })))
+            ApplyUserSettings(*package, LoadUserSettings(skinsRoot, *package));
     return package;
 }
 
@@ -1415,6 +1651,17 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
         if (schemaVersion >= 2 && !IsCanvasBase(package.base))
         {
             package.schemaVersion = 1;
+        }
+        if (const auto *node = root.get("interactive_settings"))
+        {
+            const auto *table = node->as_table();
+            std::optional<bool> scale;
+            if (!table || !ReadOptionalBool(*table, "allow_scale", scale))
+            {
+                SetError(error, "invalid interactive_settings.allow_scale");
+                return std::nullopt;
+            }
+            package.allowDecorationScale = scale.value_or(false) && package.schemaVersion >= 2;
         }
         const auto *supports = root["supports"].as_table();
         if (!supports || !ReadEnumArray(*supports, "layouts", {"horizontal", "vertical"}, package.layouts) ||
@@ -1686,7 +1933,7 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                 }
                 if (decorationsArr->size() > kMaxFreeDecorations)
                 {
-                    SetError(error, "candidate_window.decorations 最多 32 层");
+                    SetError(error, "candidate_window.decorations 最多 48 层");
                     return std::nullopt;
                 }
                 for (const auto &decNode : *decorationsArr)
@@ -1698,6 +1945,56 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                     {
                         SetError(error, "candidate_window.decorations.image 无效（需为 .png、.apng、.gif 或 .webp）");
                         return std::nullopt;
+                    }
+                    if (const auto *optionsNode = decTable->get("role_options"))
+                    {
+                        const auto *options = optionsNode->as_array();
+                        if (!options || options->empty() || options->size() > 32 ||
+                            !ReadString(*decTable, "settings_id", dec.settingsId, 64, true) ||
+                            !IsSafeId(dec.settingsId) ||
+                            !ReadString(*decTable, "settings_label", dec.settingsLabel, 80, true) ||
+                            std::any_of(package.freeDecorations.begin(), package.freeDecorations.end(),
+                                [&](const auto &other) { return other.settingsId == dec.settingsId; }))
+                        {
+                            SetError(error, "invalid or duplicate decoration role settings ID");
+                            return std::nullopt;
+                        }
+                        for (const auto &node : *options)
+                        {
+                            const auto *entry = node.as_table();
+                            FreeDecoration::RoleOption option;
+                            if (!entry || !ReadString(*entry, "id", option.id, 64, true) ||
+                                !IsSafeId(option.id) || option.id == "auto" || option.id == "random" ||
+                                !ReadString(*entry, "label", option.label, 80, true) ||
+                                !ReadString(*entry, "image", option.image, 256, true) ||
+                                !IsSafeRelativeResource(option.image) || !IsAnimatableImagePath(option.image) ||
+                                std::any_of(dec.roleOptions.begin(), dec.roleOptions.end(),
+                                    [&](const auto &other) { return other.id == option.id; }))
+                            {
+                                SetError(error, "invalid or duplicate decoration role option");
+                                return std::nullopt;
+                            }
+                            if (const auto *ratesNode = entry->get("rates"))
+                            {
+                                const auto *rates = ratesNode->as_array();
+                                if (!rates || rates->empty() || rates->size() > 8)
+                                {
+                                    SetError(error, "invalid role option rates");
+                                    return std::nullopt;
+                                }
+                                for (const auto &node : *rates)
+                                {
+                                    const auto rate = node.value<double>();
+                                    if (!rate || !(*rate >= 0.25 && *rate <= 4.0))
+                                    {
+                                        SetError(error, "role option rates must be between 0.25 and 4");
+                                        return std::nullopt;
+                                    }
+                                    option.rates.push_back(*rate);
+                                }
+                            }
+                            dec.roleOptions.push_back(std::move(option));
+                        }
                     }
                     if (decTable->contains("anchor") &&
                         !ReadEnum(*decTable, "anchor",
@@ -1739,6 +2036,262 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
                     if (dec.widthDip <= 0.0 || dec.heightDip <= 0.0)
                     {
                         SetError(error, "candidate_window.decorations 的 width_dip 与 height_dip 必须大于 0");
+                        return std::nullopt;
+                    }
+                    if (const auto *animationNode = decTable->get("animation"))
+                    {
+                        const auto *animation = animationNode->as_table();
+                        std::string mode;
+                        if (!animation || !animation->contains("mode") ||
+                            !ReadEnum(*animation, "mode", {"random", "sequential", "keypress", "typing_speed", "schedule"}, mode))
+                        {
+                            SetError(error, "decorations.animation.mode must be random, sequential, keypress, typing_speed or schedule");
+                            return std::nullopt;
+                        }
+                        if (const auto *rulesNode = animation->get("time_rules"))
+                        {
+                            const auto *rules = rulesNode->as_array();
+                            if ((mode != "schedule" && mode != "typing_speed") || !rules ||
+                                rules->empty() || rules->size() > 32)
+                            {
+                                SetError(error, "time_rules requires schedule or typing_speed and 1–32 rules");
+                                return std::nullopt;
+                            }
+                            for (const auto &node : *rules)
+                            {
+                                const auto *table = node.as_table();
+                                FreeDecoration::TimeRule rule;
+                                if (!table || !ReadString(*table, "image", rule.image, 256, true) ||
+                                    !IsSafeRelativeResource(rule.image) || !IsAnimatableImagePath(rule.image))
+                                {
+                                    SetError(error, "invalid time rule image");
+                                    return std::nullopt;
+                                }
+                                const auto *start = (*table)["start_minute"].as_integer();
+                                const auto *end = (*table)["end_minute"].as_integer();
+                                const auto *idleNode = table->get("idle_ms");
+                                const auto *idle = idleNode ? idleNode->as_integer() : nullptr;
+                                if (!start || !end || start->get() < 0 || start->get() >= 1440 ||
+                                    end->get() < 0 || end->get() > 1440 || start->get() == end->get() ||
+                                    (idleNode && (!idle || idle->get() < 0 || idle->get() > 86400000)))
+                                {
+                                    SetError(error, "invalid time rule minutes or idle_ms");
+                                    return std::nullopt;
+                                }
+                                rule.startMinute = static_cast<int>(start->get());
+                                rule.endMinute = static_cast<int>(end->get());
+                                rule.idleMs = idle ? static_cast<int>(idle->get()) : 0;
+                                if (table->contains("settings_id") || table->contains("settings_label"))
+                                {
+                                    if (!ReadString(*table, "settings_id", rule.settingsId, 64, true) ||
+                                        !IsSafeId(rule.settingsId) ||
+                                        !ReadString(*table, "settings_label", rule.settingsLabel, 80, true))
+                                    {
+                                        SetError(error, "invalid time rule settings group");
+                                        return std::nullopt;
+                                    }
+                                    const auto conflicts = [&](const auto &other) {
+                                        return other.settingsId == rule.settingsId &&
+                                            (other.startMinute != rule.startMinute || other.endMinute != rule.endMinute ||
+                                             other.idleMs != rule.idleMs || other.settingsLabel != rule.settingsLabel);
+                                    };
+                                    if (std::any_of(dec.timeRules.begin(), dec.timeRules.end(),
+                                            [&](const auto &other) { return other.settingsId == rule.settingsId; }) ||
+                                        std::any_of(package.freeDecorations.begin(), package.freeDecorations.end(),
+                                            [&](const auto &other) { return std::any_of(other.timeRules.begin(), other.timeRules.end(), conflicts); }))
+                                    {
+                                        SetError(error, "duplicate or inconsistent time rule settings group");
+                                        return std::nullopt;
+                                    }
+                                }
+                                dec.timeRules.push_back(std::move(rule));
+                            }
+                        }
+                        if (mode == "schedule")
+                        {
+                            if (dec.timeRules.empty())
+                            {
+                                SetError(error, "schedule requires time_rules");
+                                return std::nullopt;
+                            }
+                        }
+                        else if (mode == "typing_speed")
+                        {
+                            const auto *window = (*animation)["window_ms"].as_integer();
+                            const auto *idle = (*animation)["idle_reset_ms"].as_integer();
+                            const auto *thresholds = (*animation)["thresholds"].as_array();
+                            const auto *rates = (*animation)["rates"].as_array();
+                            if (!window || window->get() < 100 || window->get() > 10000 ||
+                                window->get() % 100 != 0 || !idle || idle->get() < window->get() ||
+                                idle->get() > 60000 || !thresholds || thresholds->empty() ||
+                                thresholds->size() > 7 || !rates || rates->size() != thresholds->size() + 1)
+                            {
+                                SetError(error, "invalid typing_speed window, idle time, thresholds or rates");
+                                return std::nullopt;
+                            }
+                            dec.speedWindowMs = static_cast<int>(window->get());
+                            dec.speedIdleMs = static_cast<int>(idle->get());
+                            unsigned previous = 0;
+                            for (const auto &node : *thresholds)
+                            {
+                                const auto *value = node.as_integer();
+                                if (!value || value->get() <= previous || value->get() > 1000)
+                                {
+                                    SetError(error, "typing_speed thresholds must be increasing positive counts");
+                                    return std::nullopt;
+                                }
+                                previous = static_cast<unsigned>(value->get());
+                                dec.speedThresholds.push_back(previous);
+                            }
+                            for (const auto &node : *rates)
+                            {
+                                const auto rate = node.value<double>();
+                                if (!rate || !(*rate >= 0.25 && *rate <= 4.0))
+                                {
+                                    SetError(error, "typing_speed rates must be between 0.25 and 4");
+                                    return std::nullopt;
+                                }
+                                dec.speedRates.push_back(*rate);
+                            }
+                            if (const auto *imagesNode = animation->get("level_images"))
+                            {
+                                const auto *images = imagesNode->as_array();
+                                if (!images || images->size() != thresholds->size())
+                                {
+                                    SetError(error, "typing_speed level_images requires one image per non-default level");
+                                    return std::nullopt;
+                                }
+                                for (const auto &node : *images)
+                                {
+                                    const auto *value = node.as_string();
+                                    if (!value || value->get().size() > 256 ||
+                                        !IsSafeRelativeResource(value->get()) || !IsAnimatableImagePath(value->get()))
+                                    {
+                                        SetError(error, "invalid typing_speed level image");
+                                        return std::nullopt;
+                                    }
+                                    dec.speedImages.push_back(value->get());
+                                }
+                            }
+                            if (const auto *interruptsNode = animation->get("interrupts"))
+                            {
+                                const auto *interrupts = interruptsNode->as_array();
+                                if (!interrupts || interrupts->size() > 8)
+                                {
+                                    SetError(error, "typing_speed interrupts must contain at most 8 bindings");
+                                    return std::nullopt;
+                                }
+                                for (const auto &node : *interrupts)
+                                {
+                                    const auto *table = node.as_table();
+                                    FreeDecoration::SpeedInterrupt interrupt;
+                                    std::string keyName;
+                                    if (!table || !ReadString(*table, "key", keyName, 16, true) ||
+                                        !(interrupt.key = DecorationKeyEvents::ParseKey(keyName)) ||
+                                        !ReadString(*table, "image", interrupt.image, 256, true) ||
+                                        !IsSafeRelativeResource(interrupt.image) || !IsAnimatableImagePath(interrupt.image))
+                                    {
+                                        SetError(error, "invalid typing_speed interrupt");
+                                        return std::nullopt;
+                                    }
+                                    const auto *duration = (*table)["duration_ms"].as_integer();
+                                    if (!duration || duration->get() < 50 || duration->get() > 10000 ||
+                                        std::any_of(dec.speedInterrupts.begin(), dec.speedInterrupts.end(),
+                                                    [&](const auto &other) { return other.key == interrupt.key; }))
+                                    {
+                                        SetError(error, "invalid typing_speed interrupt duration or duplicate key");
+                                        return std::nullopt;
+                                    }
+                                    if (const auto *repeat = table->get("repeat"))
+                                    {
+                                        const auto *value = repeat->as_string();
+                                        if (!value || (value->get() != "continue" && value->get() != "restart"))
+                                        {
+                                            SetError(error, "typing_speed interrupt repeat must be continue or restart");
+                                            return std::nullopt;
+                                        }
+                                        interrupt.restartOnRepeat = value->get() == "restart";
+                                    }
+                                    interrupt.durationMs = static_cast<int>(duration->get());
+                                    dec.speedInterrupts.push_back(std::move(interrupt));
+                                }
+                            }
+                        }
+                        else if (mode == "keypress")
+                        {
+                            const auto *keys = (*animation)["keys"].as_array();
+                            const auto *duration = (*animation)["duration_ms"].as_integer();
+                            if (!keys || keys->empty() || keys->size() > 39 || !duration ||
+                                duration->get() < 50 || duration->get() > 10000 ||
+                                !ReadString(*animation, "trigger_image", dec.triggerImage, 256, true) ||
+                                !IsSafeRelativeResource(dec.triggerImage) ||
+                                !IsAnimatableImagePath(dec.triggerImage))
+                            {
+                                SetError(error, "invalid decoration keypress configuration");
+                                return std::nullopt;
+                            }
+                            for (const auto &node : *keys)
+                            {
+                                const auto *value = node.as_string();
+                                const unsigned key = value ? DecorationKeyEvents::ParseKey(value->get()) : 0;
+                                if (!key || std::find(dec.triggerKeys.begin(), dec.triggerKeys.end(), key) != dec.triggerKeys.end())
+                                {
+                                    SetError(error, "invalid or duplicate decoration key binding");
+                                    return std::nullopt;
+                                }
+                                dec.triggerKeys.push_back(key);
+                            }
+                            dec.triggerDurationMs = static_cast<int>(duration->get());
+                        }
+                        else
+                        {
+                            dec.animationRandom = mode == "random";
+                            const auto *images = (*animation)["images"].as_array();
+                            if (!images || images->empty() || images->size() > 31)
+                            {
+                                SetError(error, "decorations.animation.images must contain 1–31 alternative images");
+                                return std::nullopt;
+                            }
+                            for (const auto &node : *images)
+                            {
+                                const auto *value = node.as_string();
+                                if (!value || value->get().size() > 256 || !IsSafeRelativeResource(value->get()) ||
+                                    !IsAnimatableImagePath(value->get()) || value->get() == dec.image ||
+                                    std::find(dec.animationImages.begin(), dec.animationImages.end(), value->get()) !=
+                                        dec.animationImages.end())
+                                {
+                                    SetError(error, "decorations.animation.images contains an invalid or duplicate image");
+                                    return std::nullopt;
+                                }
+                                dec.animationImages.push_back(value->get());
+                            }
+                            const auto *interval = (*animation)["interval_ms"].as_array();
+                            if (!interval || interval->size() != 2 || !(*interval)[0].is_integer() ||
+                                !(*interval)[1].is_integer())
+                            {
+                                SetError(error, "decorations.animation.interval_ms must be [min, max] in milliseconds");
+                                return std::nullopt;
+                            }
+                            const auto minMs = (*interval)[0].as_integer()->get();
+                            const auto maxMs = (*interval)[1].as_integer()->get();
+                            if (minMs < 100 || maxMs < minMs || maxMs > 3600000)
+                            {
+                                SetError(error, "decorations.animation.interval_ms must satisfy 100 <= min <= max <= 3600000");
+                                return std::nullopt;
+                            }
+                            dec.animationMinMs = static_cast<int>(minMs);
+                            dec.animationMaxMs = static_cast<int>(maxMs);
+                        }
+                    }
+                    for (const auto &option : dec.roleOptions)
+                        if (!option.rates.empty() && option.rates.size() != dec.speedRates.size())
+                        {
+                            SetError(error, "role option rates must match typing_speed level count");
+                            return std::nullopt;
+                        }
+                    if (!dec.roleOptions.empty() && !dec.speedImages.empty())
+                    {
+                        SetError(error, "role_options cannot replace a typing_speed level_images decoration");
                         return std::nullopt;
                     }
                     package.freeDecorations.push_back(dec);
@@ -1805,6 +2358,52 @@ std::optional<Package> Load(const std::filesystem::path &skinsRoot, const std::s
             {
                 SetError(error, "找不到 candidate_window.decorations.image 文件");
                 return std::nullopt;
+            }
+            if (!dec.triggerImage.empty() &&
+                !std::filesystem::is_regular_file(directory / std::filesystem::u8path(dec.triggerImage), ec))
+            {
+                SetError(error, "missing decoration trigger_image");
+                return std::nullopt;
+            }
+            for (const auto &option : dec.roleOptions)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(option.image), ec))
+                {
+                    SetError(error, "missing role option image");
+                    return std::nullopt;
+                }
+            }
+            for (const auto &rule : dec.timeRules)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(rule.image), ec))
+                {
+                    SetError(error, "missing time rule image");
+                    return std::nullopt;
+                }
+            }
+            for (const auto &interrupt : dec.speedInterrupts)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(interrupt.image), ec))
+                {
+                    SetError(error, "missing typing_speed interrupt image");
+                    return std::nullopt;
+                }
+            }
+            for (const auto &image : dec.speedImages)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(image), ec))
+                {
+                    SetError(error, "missing typing_speed level image");
+                    return std::nullopt;
+                }
+            }
+            for (const auto &image : dec.animationImages)
+            {
+                if (!std::filesystem::is_regular_file(directory / std::filesystem::u8path(image), ec))
+                {
+                    SetError(error, "找不到 candidate_window.decorations.animation.images 文件");
+                    return std::nullopt;
+                }
             }
         }
         // bar 模式用不到这些图，不去检查。

@@ -28,6 +28,11 @@ on:
           - all
           - tip
           - server
+      interactive_skins:
+        description: Enable interactive skin extensions (off for compatibility testing)
+        type: boolean
+        required: true
+        default: true
   push:
     branches-ignore:
       - develop
@@ -59,6 +64,8 @@ permissions:
 # retention-days: 7 -- enough to notice a build and install it, and the next push replaces it.
 env:
   DEV_ARTIFACT_RETENTION: 7
+  # P8 fork builds use the pinned v0.15.0 release tag; do not modify release metadata.
+  MSIME_DEV_BUILD_BASE_VERSION: '0.15.0'
 
 # Same ref, newer run wins; an older run keeps burning a runner for nothing.
 concurrency:
@@ -66,10 +73,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  skin-runtime:
+    name: Interactive skin runtime (ON and OFF)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and test both compile switches
+        run: |
+          cmake -S server/tests/interactive_skin -B build-skin-runtime -DMSIME_SKIN_TEST_SANITIZE=ON
+          cmake --build build-skin-runtime --parallel 2
+          ctest --test-dir build-skin-runtime --output-on-failure
   tip:
     name: TSF ${{ matrix.name }}
     if: ${{ (inputs.component || 'all') == 'all' || (inputs.component || 'all') == 'tip' }}
-    runs-on: depot-windows-2025-8
+    runs-on: windows-2025
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -139,7 +158,7 @@ jobs:
   server:
     name: Server
     if: ${{ (inputs.component || 'all') == 'all' || (inputs.component || 'all') == 'server' }}
-    runs-on: depot-windows-2025-8
+    runs-on: windows-2025
     timeout-minutes: 90
     env:
       SCCACHE_GHA_ENABLED: "true"
@@ -190,8 +209,10 @@ jobs:
         run: |
           $display = python scripts/dev-build-version.py --display
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $interactive = if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.interactive_skins }}' -eq 'false') { 'OFF' } else { 'ON' }
           $cmakeArgs = @(
             '-S', 'server', '-B', 'server/build-release', '-G', 'Ninja Multi-Config',
+            "-DMSIME_ENABLE_INTERACTIVE_SKINS=$interactive",
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake",
             '-DVCPKG_TARGET_TRIPLET=x64-windows',
             "-DMSIME_PRODUCT_VERSION_OVERRIDE=$display"
@@ -265,7 +286,7 @@ jobs:
     # Only component=all produces an installer: packaging needs both TSF architectures and the
     # Server, so there is no meaningful way to package a single-component run.
     if: ${{ !cancelled() && needs.tip.result == 'success' && needs.server.result == 'success' && (inputs.component || 'all') == 'all' }}
-    runs-on: depot-windows-2025-8
+    runs-on: windows-2025
     timeout-minutes: 60
     steps:
       - name: Check out source

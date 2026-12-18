@@ -1,3 +1,4 @@
+#include "skin/interactive/animation_runtime.h"
 #include "window/caret_state_indicator_policy.h"
 #include "window/candidate_view_model.h"
 #include "ime_config.h"
@@ -901,6 +902,7 @@ bool LoadImeConfig()
         g_candidate_window_fixed_height = tbl["appearance"]["candidate_window_fixed_height"].value_or(false);
         const std::string skin = tbl["appearance"]["candidate_skin"].value_or(std::string("fluent"));
         g_candidate_skin = IsValidCandidateSkinId(skin) ? skin : "fluent";
+        InteractiveSkin::SetEnabled(tbl["appearance"]["interactive_skins"].value_or(true));
         {
             const std::string preedit_style =
                 tbl["appearance"]["candidate_window_preedit_style"].value_or(std::string("pinyin"));

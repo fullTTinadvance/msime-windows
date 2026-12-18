@@ -224,11 +224,52 @@ inline constexpr int kDecorationFrontZIndex = 1;
 inline constexpr int kDecorationZIndexLimit = 1000;
 inline constexpr double kDecorationOffsetLimitDip = 2000.0;
 // 挂件层数上限，挡住把几百张大图塞进一个皮肤的清单。
-inline constexpr size_t kMaxFreeDecorations = 32;
+inline constexpr size_t kMaxFreeDecorations = 48;
 
 struct FreeDecoration
 {
     std::string image;
+    struct RoleOption
+    {
+        std::string id;
+        std::string label;
+        std::string image;
+        std::vector<double> rates;
+    };
+    std::string settingsId;
+    std::string settingsLabel;
+    std::vector<RoleOption> roleOptions;
+    // Optional native decoration playlist. Existing V2 skins retain their shared-clock behavior.
+    std::vector<std::string> animationImages;
+    bool animationRandom = false;
+    std::vector<unsigned> triggerKeys;
+    std::string triggerImage;
+    int triggerDurationMs = 0;
+    int speedWindowMs = 4000;
+    int speedIdleMs = 5000;
+    std::vector<unsigned> speedThresholds;
+    std::vector<double> speedRates;
+    std::vector<std::string> speedImages;
+    struct SpeedInterrupt
+    {
+        unsigned key = 0;
+        std::string image;
+        int durationMs = 0;
+        bool restartOnRepeat = false;
+    };
+    std::vector<SpeedInterrupt> speedInterrupts;
+    struct TimeRule
+    {
+        int startMinute = 0;
+        int endMinute = 0;
+        int idleMs = 0;
+        std::string image;
+        std::string settingsId;
+        std::string settingsLabel;
+    };
+    std::vector<TimeRule> timeRules;
+    int animationMinMs = 3000;
+    int animationMaxMs = 3000;
     // 锚定基准：top-left, top-right, bottom-left, bottom-right, left, right, top, bottom, center
     std::string anchor = "right";
     double offsetXDip = 0.0;
@@ -344,7 +385,27 @@ struct Package
     std::optional<InsetsDip> outerInsetsDipVertical;
     // v2 专有特性：多层自由锚定挂件（支持动图）
     std::vector<FreeDecoration> freeDecorations;
+    bool allowDecorationScale = false;
 };
+
+// Personal overrides are independent of the publisher's skin.toml.
+struct UserSkinSettings
+{
+    int scalePercent = 100;
+    std::map<std::string, std::string> roles;
+    struct TimeOverride
+    {
+        int startMinute = 0;
+        int endMinute = 1440;
+        int idleMs = 0;
+        bool enabled = true;
+    };
+    std::map<std::string, TimeOverride> times;
+};
+UserSkinSettings LoadUserSettings(const std::filesystem::path &skinsRoot, const Package &package);
+bool SaveUserSettings(const std::filesystem::path &skinsRoot, const Package &package,
+                      const UserSkinSettings &settings);
+void ApplyUserSettings(Package &package, const UserSkinSettings &settings);
 
 struct Issue
 {

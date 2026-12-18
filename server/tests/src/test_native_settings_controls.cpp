@@ -261,3 +261,20 @@ TEST_CASE(SettingsSearchRevealLeavesSettingDrivenGroupsHidden)
     REQUIRE(!RevealInAncestors(*row));
     REQUIRE(!hideable->IsVisible());
 }
+
+
+TEST_CASE(SettingsContainerReplacementClearsDetachedFocusTarget)
+{
+    // No HWND needed. Retain the old button so a stale dispatch is detectable
+    // without relying on a use-after-free crash.
+    msimeui::Window window(L"settings-controls-tests", L"", 200, 200);
+    auto oldButton = std::make_shared<native_settings::Button>(L"Old");
+    auto container = std::make_shared<msimeui::Container>(oldButton);
+    container->Attach(&window);
+    int calls = 0;
+    oldButton->SetOnClick([&calls]() { ++calls; });
+    window.FocusVisual(oldButton.get());
+    container->SetChild(std::make_shared<native_settings::Button>(L"New"));
+    window.DispatchImportedMessage(WM_KEYDOWN, VK_RETURN, 0);
+    REQUIRE_EQ(calls, 0);
+}

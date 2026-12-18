@@ -848,6 +848,8 @@ void Visual::ReleaseChild(const std::shared_ptr<Visual> &child)
 {
     if (child && child->GetParent() == this)
     {
+        if (window_)
+            window_->ForgetVisualSubtree(child.get());
         child->SetParent(nullptr);
     }
 }
@@ -1919,6 +1921,8 @@ Container::Container(std::shared_ptr<Visual> child) : child_(std::move(child))
 
 void Container::SetChild(std::shared_ptr<Visual> child)
 {
+    if (child_ == child)
+        return;
     ReleaseChild(child_);
 
     child_ = std::move(child);
@@ -2226,10 +2230,15 @@ void Card::Render(DeviceResources &deviceResources)
     RenderBackgroundImage(deviceResources, target, roundedRect);
     target->DrawRoundedRectangle(roundedRect, strokeBrush, brush_.strokeWidth);
 
+    if (clipContent_)
+        target->PushAxisAlignedClip(D2D1::RectF(bounds_.x, bounds_.y,
+            bounds_.x + bounds_.width, bounds_.y + bounds_.height), D2D1_ANTIALIAS_MODE_ALIASED);
     for (const auto &child : children_)
     {
         child->Render(deviceResources);
     }
+    if (clipContent_)
+        target->PopAxisAlignedClip();
 }
 
 void Card::SetBackgroundImage(std::wstring filePath, ImageStretch stretch, float opacity)

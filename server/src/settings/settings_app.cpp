@@ -604,6 +604,7 @@ std::wstring BuildConfigMessage(bool refresh_skin_catalog)
             {"candidate_window_fixed_width_ratio", GetConfiguredCandidateWindowFixedWidthRatio()},
             {"candidate_window_fixed_height", GetConfiguredCandidateWindowFixedHeight()},
             {"candidate_skin", GetConfiguredCandidateSkin()},
+            {"interactive_skins", GetConfiguredInteractiveSkinsEnabled()},
             {"candidate_window_preedit_style", GetConfiguredCandidateWindowPreeditStyle()},
             {"candidate_window_preedit_shuangpin_quanpin", GetConfiguredCandidateWindowPreeditShuangpinQuanpin()},
             {"candidate_fixed_badge", GetConfiguredCandidateFixedBadge()},
@@ -929,6 +930,8 @@ bool ApplyConfigUpdate(const json::object &data)
     }
     if (path == "appearance.candidate_window_fixed_height")
         return SetConfiguredCandidateWindowFixedHeight(json::value_to<bool>(data.at("value")));
+    if (path == "appearance.interactive_skins")
+        return SetConfiguredInteractiveSkinsEnabled(json::value_to<bool>(data.at("value")));
     if (path == "appearance.candidate_skin")
         return SetConfiguredCandidateSkin(json::value_to<std::string>(data.at("value")));
     if (path == "appearance.candidate_window_preedit_style")

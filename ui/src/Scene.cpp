@@ -79,6 +79,8 @@ bool RemeasureDirtyPath(Visual *source, Visual *root)
 
 void Scene::SetRoot(std::shared_ptr<Visual> root)
 {
+    if (root_ != root && root_ && window_)
+        window_->ForgetVisualSubtree(root_.get());
     root_ = std::move(root);
     if (root_ && window_)
     {

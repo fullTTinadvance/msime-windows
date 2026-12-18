@@ -80,6 +80,38 @@ std::vector<CandidateSkinOverlay::Item> OverlayItems(const std::vector<Candidate
     {
         CandidateSkinOverlay::Item item;
         item.path = packageRoot + Widen(dec.image);
+        if (InteractiveSkin::Enabled() && !dec.animationImages.empty())
+        {
+            item.animation.animationPaths.push_back(item.path);
+            for (const auto &image : dec.animationImages)
+            {
+                item.animation.animationPaths.push_back(packageRoot + Widen(image));
+            }
+            item.animation.playlist.emplace();
+            item.animation.playlist->Configure(item.animation.animationPaths.size(), dec.animationRandom, dec.animationMinMs,
+                                     dec.animationMaxMs);
+        }
+        if (InteractiveSkin::Enabled())
+        {
+            for (const auto &rule : dec.timeRules)
+                item.animation.timeRules.push_back({rule.startMinute, rule.endMinute, rule.idleMs, packageRoot + Widen(rule.image)});
+            item.animation.speedWindowMs = dec.speedWindowMs;
+            item.animation.speedIdleMs = dec.speedIdleMs;
+            item.animation.speedThresholds = dec.speedThresholds;
+            item.animation.speedRates = dec.speedRates;
+            if (!dec.speedRates.empty())
+            {
+                item.animation.speedPaths.push_back(item.path);
+                for (const auto &image : dec.speedImages)
+                    item.animation.speedPaths.push_back(packageRoot + Widen(image));
+                for (const auto &interrupt : dec.speedInterrupts)
+                    item.animation.speedInterrupts.push_back({{interrupt.key}, packageRoot + Widen(interrupt.image), interrupt.durationMs, interrupt.restartOnRepeat});
+            }
+            item.animation.triggerKeys = dec.triggerKeys;
+            if (!dec.triggerImage.empty())
+                item.animation.triggerPath = packageRoot + Widen(dec.triggerImage);
+            item.animation.triggerDurationMs = dec.triggerDurationMs;
+        }
         item.anchor = dec.anchor;
         item.offsetXDip = static_cast<float>(dec.offsetXDip);
         item.offsetYDip = static_cast<float>(dec.offsetYDip);
@@ -534,6 +566,16 @@ void CandidateSkinScene::Build(bool horizontal, bool pageArrows, bool expandPane
     root_->AddChild(frame_);
 }
 
+void CandidateSkinScene::SetLayoutFramePadding(const msimeui::Thickness &padding)
+{
+    if (!frame_)
+        return;
+    const auto &old = frame_->GetPadding();
+    if (old.left != padding.left || old.right != padding.right ||
+        old.top != padding.top || old.bottom != padding.bottom)
+        frame_->SetPadding(padding);
+}
+
 CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
 {
     Result result;
@@ -898,7 +940,8 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         framePad.top += static_cast<float>(outer.top);
         framePad.bottom += static_cast<float>(outer.bottom);
     }
-    frame_->SetPadding(framePad);
+    desiredFramePadding_ = framePad;
+    SetLayoutFramePadding(framePad);
 
     // v2 自由挂件交给两层 overlay 绘制，都测量为 0、不参与卡片布局：z_index 低于 kDecorationFrontZIndex 的
     // 在卡片之前绘制（面板之下），其余在卡片之后（面板与文字之上）。同层按 z_index、再按声明顺序叠放。
@@ -909,6 +952,21 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
             // 挂件可以声明 layouts，横竖各用自己那一套；没声明的横竖都画。
             layers = CandidateSkinLayers::SplitDecorations(package->freeDecorations, skinLayout);
         }
+        hasFreeDecorations_ = !layers.below.empty() || !layers.above.empty();
+        std::vector<unsigned> boundKeys;
+        bool usesSpeed = false;
+        for (const auto *layer : {&layers.below, &layers.above})
+            for (const auto &dec : *layer)
+            {
+                boundKeys.insert(boundKeys.end(), dec.triggerKeys.begin(), dec.triggerKeys.end());
+                usesSpeed = usesSpeed || !dec.speedRates.empty();
+                for (const auto &rule : dec.timeRules)
+                    usesSpeed = usesSpeed || rule.idleMs > 0;
+                for (const auto &interrupt : dec.speedInterrupts)
+                    boundKeys.push_back(interrupt.key);
+            }
+        InteractiveSkin::ConfigureKeys(boundKeys);
+        InteractiveSkin::ConfigureSpeed(usesSpeed && InteractiveSkin::Enabled());
         skinOverlayBack_->SetItems(OverlayItems(layers.below, packageRoot));
         skinOverlayFront_->SetItems(OverlayItems(layers.above, packageRoot));
     }
@@ -934,6 +992,10 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
         brush.radiusY = 0.0f;
     }
     card_->SetBrush(brush);
+    // Wrapped preedit must use the same width during measure and paint.
+    if (hasFreeDecorations_)
+        preedit_->SetHorizontalAlignment(msimeui::HorizontalAlignment::Stretch);
+    card_->SetClipContent(hasFreeDecorations_);
     if (package && package->schemaVersion >= 2)
     {
         // 内容从面板外缘量起：content_insets_dip，或九宫格边宽加基底内边距，不会压到边框贴图上。
@@ -944,6 +1006,7 @@ CandidateSkinScene::Result CandidateSkinScene::Apply(const Settings &settings)
     {
         card_->SetPadding(tokens.containerPad);
     }
+    card_->ClearWidth();
     card_->SetMinWidth(cardMinWidthDip);
     if (panelImage)
     {

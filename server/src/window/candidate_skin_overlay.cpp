@@ -38,11 +38,22 @@ void CandidateSkinOverlay::Render(msimeui::DeviceResources &deviceResources)
     {
         return;
     }
-    for (const Item &item : items_)
+    for (Item &item : items_)
     {
         // 动图按动画时钟取当前帧，并把下一次换帧时间报给宿主。
         D2D1_SIZE_F sourceSize = {};
-        ID2D1Bitmap *bitmap = deviceResources.GetImageFrame(item.path, &sourceSize);
+        ID2D1Bitmap *bitmap = nullptr;
+        if (const auto frame = item.animation.Resolve(deviceResources.GetFrameTime(),
+                                                      deviceResources.AreAnimationsEnabled()))
+        {
+            deviceResources.RequestAnimationDeadline(frame->deadline);
+            if (frame->path)
+                bitmap = frame->elapsedMs
+                    ? deviceResources.GetImageFrameScaled(*frame->path, *frame->elapsedMs, frame->rate, &sourceSize)
+                    : deviceResources.GetImageFrameAt(*frame->path, frame->epoch, &sourceSize);
+        }
+        if (!bitmap)
+            bitmap = deviceResources.GetImageFrame(item.path, &sourceSize);
         if (!bitmap || sourceSize.width <= 0.0f || sourceSize.height <= 0.0f)
         {
             continue;

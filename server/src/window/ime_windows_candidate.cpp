@@ -631,6 +631,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const std::string previous_translation_display = translation_display();
             const std::string previous_layout = GetConfiguredCandidateWindowLayout();
             const std::string previous_candidate_skin = GetConfiguredCandidateSkin();
+            const bool previous_interactive_skins = GetConfiguredInteractiveSkinsEnabled();
             const bool previous_fit_content = GetConfiguredCandidateWindowFitContent();
             const bool previous_single_line = GetConfiguredCandidateWindowSingleLine();
             const bool previous_fixed_width = GetConfiguredCandidateWindowFixedWidth();
@@ -730,6 +731,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                      previous_fixed_width_ratio != GetConfiguredCandidateWindowFixedWidthRatio() ||
                      previous_fixed_height != GetConfiguredCandidateWindowFixedHeight() ||
                      previous_candidate_skin != GetConfiguredCandidateSkin() ||
+                     previous_interactive_skins != GetConfiguredInteractiveSkinsEnabled() ||
                      previous_theme_mode != GetConfiguredThemeMode() ||
                      previous_theme_cand != GetConfiguredThemeCand() || previous_font != GetConfiguredCandidateFont() ||
                      previous_font_size != GetConfiguredCandidateFontSize() ||
