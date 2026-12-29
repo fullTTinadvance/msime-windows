@@ -24,6 +24,10 @@ endif()
 
 include(CTest)
 
+# Optional event-driven skin features; ordinary static/APNG/GIF skins remain supported.
+option(MSIME_ENABLE_INTERACTIVE_SKINS "Enable interactive skin animation extensions" ON)
+add_compile_definitions(MSIME_ENABLE_INTERACTIVE_SKINS=$<BOOL:${MSIME_ENABLE_INTERACTIVE_SKINS}>)
+
 # The engine is a first-party component of this repository, vendored in-tree at engine/ next to
 # server/, ui/ and windows/. The remaining third-party sources are still submodules under vendor/.
 set(MSIME_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")

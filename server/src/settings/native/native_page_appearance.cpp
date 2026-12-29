@@ -842,6 +842,10 @@ VisualPtr BuildAppearancePage(PageContext &context)
                false);
         addRow(MakeRow(L"候选窗口跟随光标", L"关闭后保持首次位置，直到候选窗口消失",
                        BindToggle(context, "appearance.candidate_window_follow_cursor")));
+#if MSIME_ENABLE_INTERACTIVE_SKINS
+        addRow(MakeRow(L"交互式皮肤动画", L"关闭后保留普通动图，停止随机切换及按键联动",
+                       BindToggle(context, "appearance.interactive_skins")));
+#endif
         addRow(MakeRow(L"AI 联想候选徽标样式", L"AI 联想候选词末尾的来源角标：机器人 🤖 或小鲸鱼 🐳",
                        BindDropdown(context, "appearance.candidate_ai_badge_style",
                                     Options({{"robot", L"机器人"}, {"whale", L"小鲸鱼"}}))));

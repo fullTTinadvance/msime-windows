@@ -2,6 +2,8 @@
 """Derive the dev-build version from version.txt.
 
 The release owns version.txt (release-please), and dev builds must never masquerade as one.
+A fork-only dev workflow may set MSIME_DEV_BUILD_BASE_VERSION to the upstream release tag
+when the release's committed version.txt still contains its previous metadata version.
 The dev number keeps the release base for human recognition and appends a date and the short
 commit: 0.7.1-dev.20261019.7fa6fb1a.
 
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import os
 import re
 import subprocess
 import sys
@@ -37,12 +40,18 @@ SHORT_SHA = re.compile(r"^[0-9a-f]{7,40}$")
 
 
 def read_base() -> tuple[str, str, str]:
-    if not VERSION_FILE.is_file():
-        raise SystemExit(f"error: {VERSION_FILE} is missing")
-    raw = VERSION_FILE.read_text(encoding="utf-8").strip()
-    match = SEMVER.match(raw)
+    override = os.environ.get("MSIME_DEV_BUILD_BASE_VERSION")
+    if override is None:
+        if not VERSION_FILE.is_file():
+            raise SystemExit(f"error: {VERSION_FILE} is missing")
+        raw = VERSION_FILE.read_text(encoding="utf-8").strip()
+        source = "version.txt"
+    else:
+        raw = override.strip()
+        source = "MSIME_DEV_BUILD_BASE_VERSION"
+    match = SEMVER.fullmatch(raw)
     if not match:
-        raise SystemExit(f"error: version.txt must hold MAJOR.MINOR.PATCH, got {raw!r}")
+        raise SystemExit(f"error: {source} must hold MAJOR.MINOR.PATCH, got {raw!r}")
     return match.groups()
 
 

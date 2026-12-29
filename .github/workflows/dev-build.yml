@@ -28,6 +28,11 @@ on:
           - all
           - tip
           - server
+      interactive_skins:
+        description: Enable interactive skin extensions (off for compatibility testing)
+        type: boolean
+        required: true
+        default: true
   push:
     branches-ignore:
       - develop
@@ -59,6 +64,7 @@ permissions:
 # retention-days: 7 -- enough to notice a build and install it, and the next push replaces it.
 env:
   DEV_ARTIFACT_RETENTION: 7
+  MSIME_DEV_BUILD_BASE_VERSION: '0.16.2'
 
 # Same ref, newer run wins; an older run keeps burning a runner for nothing.
 concurrency:
@@ -190,8 +196,10 @@ jobs:
         run: |
           $display = python scripts/dev-build-version.py --display
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $interactive = if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.interactive_skins }}' -eq 'false') { 'OFF' } else { 'ON' }
           $cmakeArgs = @(
             '-S', 'server', '-B', 'server/build-release', '-G', 'Ninja Multi-Config',
+            "-DMSIME_ENABLE_INTERACTIVE_SKINS=$interactive",
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake",
             '-DVCPKG_TARGET_TRIPLET=x64-windows',
             "-DMSIME_PRODUCT_VERSION_OVERRIDE=$display"
@@ -218,9 +226,7 @@ jobs:
         run: ./scripts/ci/test-server.ps1 -ServerRoot server -StagingRoot "$env:RUNNER_TEMP/product-data" -BuildDir build-release
       # uiAccess=true is ignored without a signature, so the manifest goes in before upload and
       # the whole payload gets signed in the package job.
-      - name: Embed the Server uiAccess manifest
-        shell: pwsh
-        run: ./scripts/ci/embed-server-manifest.ps1 -BuildDir server/build-release/bin/Release
+      # Direct install: use the standard asInvoker manifest without elevated UI access.
       # component=server uploads this directory as an installable artifact with no package job to
       # sign it. Windows ignores uiAccess=true without a trusted signature, so the binary would
       # install and then silently lose the privilege. component=all leaves it unsigned on purpose:

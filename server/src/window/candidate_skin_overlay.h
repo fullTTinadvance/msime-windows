@@ -1,7 +1,9 @@
 #pragma once
 
 #include "msimeui/Layout.h"
+#include "skin/interactive/animation_runtime.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +21,7 @@ class CandidateSkinOverlay : public msimeui::Visual
     struct Item
     {
         std::wstring path;
+        InteractiveSkin::DecorationAnimation animation;
         // top-left / top-right / bottom-left / bottom-right / left / right / top / bottom / center
         std::string anchor = "right";
         // 相对锚点的平移量，正数向右、向下。

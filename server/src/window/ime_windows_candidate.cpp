@@ -2,6 +2,7 @@
 // 配置同步定时器，以及候选上的鼠标动作。
 #include "window/ime_windows_internal.h"
 #include "global/globals.h"
+#include "skin/interactive/animation_runtime.h"
 #include "config/ime_config.h"
 #include "config/ime_config_change_tracker.h"
 #include "conversion/chinese_converter.h"
@@ -261,6 +262,7 @@ struct ConfigSyncSnapshot
     std::string character_set = GetConfiguredCharacterSet();
     std::string translation_display = TranslationDisplaySignature();
     std::string layout = GetConfiguredCandidateWindowLayout();
+    bool interactiveSkins = InteractiveSkin::Enabled();
     std::string candidate_skin = GetConfiguredCandidateSkin();
     bool fit_content = GetConfiguredCandidateWindowFitContent();
     bool single_line = GetConfiguredCandidateWindowSingleLine();
@@ -387,7 +389,7 @@ void SyncConfiguredState(HWND hwnd, bool apply_input_scheme)
     if (previous->layout != GetConfiguredCandidateWindowLayout() ||
         previous->fit_content != GetConfiguredCandidateWindowFitContent())
         ApplyConfiguredUiThemes();
-    if (previous->candidate_skin != GetConfiguredCandidateSkin() || previous->theme_mode != GetConfiguredThemeMode() ||
+    if (previous->interactiveSkins != InteractiveSkin::Enabled() || previous->candidate_skin != GetConfiguredCandidateSkin() || previous->theme_mode != GetConfiguredThemeMode() ||
         previous->theme_cand != GetConfiguredThemeCand() || previous->theme_ftb != GetConfiguredThemeFtb() ||
         previous->theme_menu != GetConfiguredThemeMenu())
     {
@@ -402,7 +404,7 @@ void SyncConfiguredState(HWND hwnd, bool apply_input_scheme)
          previous->fixed_width_ratio != GetConfiguredCandidateWindowFixedWidthRatio() ||
          previous->fixed_height != GetConfiguredCandidateWindowFixedHeight() ||
          previous->fixed_height_ratio != GetConfiguredCandidateWindowFixedHeightRatio() ||
-         previous->candidate_skin != GetConfiguredCandidateSkin() || previous->theme_mode != GetConfiguredThemeMode() ||
+         previous->interactiveSkins != InteractiveSkin::Enabled() || previous->candidate_skin != GetConfiguredCandidateSkin() || previous->theme_mode != GetConfiguredThemeMode() ||
          previous->theme_cand != GetConfiguredThemeCand() || previous->font != GetConfiguredCandidateFont() ||
          previous->font_size != GetConfiguredCandidateFontSize() ||
          previous->preedit_font_size != GetConfiguredCandidateWindowPreeditFontSize() ||

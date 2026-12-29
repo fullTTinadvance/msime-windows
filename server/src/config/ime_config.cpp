@@ -1,3 +1,4 @@
+#include "skin/interactive/animation_runtime.h"
 #include "config/bool_config_items.h"
 #include "window/caret_state_indicator_policy.h"
 #include "engine/local_modes/date_time_format.h"
@@ -556,6 +557,7 @@ bool LoadImeConfig(VoiceTokenSeeds *seeds = nullptr)
         RevealStoredCredentials(tbl);
         AcceptHostSpellings(tbl);
         LoadBoolConfigItems(tbl, settings);
+        InteractiveSkin::SetEnabled(settings.bool_values[static_cast<std::size_t>(BoolConfig::InteractiveSkins)]);
         LoadChoiceConfigItems(tbl, settings);
 
         const int page_size = tbl["appearance"]["page_size"].value_or(6);

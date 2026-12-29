@@ -30,6 +30,7 @@
 #include "engine/user_dictionary/user_dictionary_journal.h"
 #include "mixed/date_time_candidates.h"
 #include "window/caret_state_indicator_policy.h"
+#include "skin/interactive/animation_runtime.h"
 #include "english/english_ime.h"
 #include "config/ime_config.h"
 #include "conversion/chinese_converter.h"
@@ -635,6 +636,7 @@ void WorkerThread()
         }
 
         case TaskType::ClientActivated: {
+            InteractiveSkin::ResetKeys();
             CAND_DIAG_LOGF(L"client activated client={} epoch={} hwnd_present={}", task.client_id,
                            task.activation_epoch, ::global_hwnd != nullptr);
             VoiceInput::SetImeActive(true);
@@ -675,6 +677,7 @@ void WorkerThread()
         }
 
         case TaskType::ClientDeactivated: {
+            InteractiveSkin::ResetKeys();
             CAND_DIAG_LOGF(L"client deactivated client={} epoch={}", task.client_id, task.activation_epoch);
             VoiceInput::SetImeActive(false);
             PostHideCaretState();
@@ -699,6 +702,7 @@ void WorkerThread()
         }
 
         case TaskType::ClientSuspended: {
+            InteractiveSkin::ResetKeys();
             CAND_DIAG_LOGF(L"client suspended client={} epoch={}", task.client_id, task.activation_epoch);
             PostHideCaretState();
             // A suspension rotates the IPC focus session while the TIP may

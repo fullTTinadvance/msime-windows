@@ -56,6 +56,7 @@ enum class BoolConfig : std::size_t
     AutocorrectInsertion,
     AutocorrectMarker,
     FuzzyPinyinHint,
+    InteractiveSkins,
     CandidateWindowFollowCursor,
     CandidateWindowFitContent,
     CandidateWindowSingleLine,
@@ -168,6 +169,7 @@ inline constexpr std::array<BoolConfigItem, static_cast<std::size_t>(BoolConfig:
     // Whether fuzzy pinyin candidates mark characters whose reading differs from the typed code with
     // their canonical spelling. On by default; display-only and independent of the master switch.
     {BoolConfig::FuzzyPinyinHint, "input", "fuzzy_pinyin_hint", true},
+    {BoolConfig::InteractiveSkins, "appearance", "interactive_skins", true},
     {BoolConfig::CandidateWindowFollowCursor, "appearance", "candidate_window_follow_cursor", true},
     {BoolConfig::CandidateWindowFitContent, "appearance", "candidate_window_fit_content", false},
     {BoolConfig::CandidateWindowSingleLine, "appearance", "candidate_window_single_line", false},

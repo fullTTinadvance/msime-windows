@@ -1,4 +1,6 @@
+#include "skin/interactive/animation_runtime.h"
 #include "window/candidate_presenter.h"
+#include "window/candidate_decoration_layout_budget.h"
 
 #include "config/ime_config.h"
 #include "defines/defines.h"
@@ -397,7 +399,7 @@ void CandidatePresenter::ApplySkin(const SkinSelection &skin)
     // 卷轴展开网格的列数上限跟每页候选数走。
     fingerprint << '|' << skin.pageSize;
     // 同一个外部皮肤的 skin.toml 或图片改了，只有强制重载能看出来；带上重载代数让 D2D 也重读 manifest。
-    fingerprint << '|' << skin.reloadRevision;
+    fingerprint << '|' << skin.reloadRevision << '|' << InteractiveSkin::Enabled();
     // 亚克力皮肤在透明效果开关切换后要换底色和合成方式。
     fingerprint << '|' << (skin.systemTransparency ? 'T' : 't') << (backdropUnavailable_ ? 'U' : 'u');
     for (const auto &font : skin.fallbackFonts)
@@ -1225,7 +1227,20 @@ FanyImeUi::CandidateFrameResult CandidatePresenter::ShowFromGlobalState(POINT ca
     // 竖排固定高度：卡片高度同理钉在屏幕高度的固定比例上，候选少的页下面留空，放不下的由下面按高度截断。
     CandidateLayoutInputs layoutInputs = input.layout;
     layoutInputs.cardMinWidthDip = cardMinWidthDip_;
-    const CandidateLayoutLimits layoutLimits = ComputeCandidateLayoutLimits(layoutInputs);
+    auto layoutLimits = ComputeCandidateLayoutLimits(layoutInputs);
+    const bool decorated = impl_->scene.HasFreeDecorations();
+    auto framePad = impl_->scene.DesiredFramePadding();
+    if (decorated)
+    {
+        const double scaleForLayout = layoutInputs.scale > 0 ? layoutInputs.scale : 1.0;
+        const float workW = (std::max)(1.0f, static_cast<float>(layoutInputs.workAreaWidthPx / scaleForLayout) - 2.0f);
+        const float workH = (std::max)(1.0f, static_cast<float>(layoutInputs.workAreaHeightPx / scaleForLayout) - 2.0f);
+        const float contentW = CandidateDecorationLayout::ContentWidth(layoutLimits.maxWidthDip,
+            kShadowPadLeft + kShadowPadRight, cardMinWidthDip_, workW);
+        CandidateDecorationLayout::FitPadding(framePad.left, framePad.right, workW - contentW);
+        layoutLimits.maxWidthDip = (std::min)(workW, contentW + framePad.left + framePad.right);
+        layoutLimits.maxHeightDip = workH;
+    }
     const float maxW = layoutLimits.maxWidthDip;
     const float maxH = layoutLimits.maxHeightDip;
     const bool fixedWidth = layoutLimits.FixedWidth();
@@ -1244,10 +1259,37 @@ FanyImeUi::CandidateFrameResult CandidatePresenter::ShowFromGlobalState(POINT ca
     float widthDip = 0.0f;
     float heightDip = 0.0f;
     auto layoutRoot = [&]() {
-        impl_->root->InvalidateMeasure();
-        const msimeui::SizeF measured = impl_->root->MeasureInLayout({maxW, maxH});
-        widthDip = (std::max)(measured.width, cardMinWidthDip_ + kShadowPadLeft + kShadowPadRight);
-        heightDip = (std::max)(measured.height, 36.0f);
+        if (decorated && impl_->card)
+        {
+            auto padding = framePad;
+            impl_->scene.SetLayoutFramePadding(padding);
+            impl_->card->ClearWidth();
+            impl_->root->InvalidateMeasure();
+            const auto first = impl_->root->MeasureInLayout({maxW, 1000000.0f});
+            const float horizontalPad = padding.left + padding.right;
+            widthDip = (std::min)(maxW, (std::max)(first.width, cardMinWidthDip_ + horizontalPad));
+            // Remeasure at the actual painted width before allocating height.
+            impl_->card->SetWidth((std::max)(1.0f, widthDip - horizontalPad));
+            impl_->root->InvalidateMeasure();
+            const auto natural = impl_->root->MeasureInLayout({widthDip, 1000000.0f});
+            const float contentHeight = (std::max)(0.0f, natural.height - padding.top - padding.bottom);
+            // When the monitor is small, sacrifice decoration reserve before
+            // compressing the candidate rows.
+            CandidateDecorationLayout::FitPadding(padding.top, padding.bottom, maxH - contentHeight);
+            impl_->scene.SetLayoutFramePadding(padding);
+            impl_->root->InvalidateMeasure();
+            const auto measured = impl_->root->MeasureInLayout({widthDip, 1000000.0f});
+            heightDip = (std::min)(maxH, (std::max)(measured.height, 36.0f));
+            impl_->root->InvalidateMeasure();
+            impl_->root->MeasureInLayout({widthDip, heightDip});
+        }
+        else
+        {
+            impl_->root->InvalidateMeasure();
+            const msimeui::SizeF measured = impl_->root->MeasureInLayout({maxW, maxH});
+            widthDip = (std::max)(measured.width, cardMinWidthDip_ + kShadowPadLeft + kShadowPadRight);
+            heightDip = (std::max)(measured.height, 36.0f);
+        }
         impl_->root->InvalidateArrange();
         impl_->root->ArrangeInLayout({0.0f, 0.0f, widthDip, heightDip});
     };
@@ -1293,7 +1335,8 @@ FanyImeUi::CandidateFrameResult CandidatePresenter::ShowFromGlobalState(POINT ca
     if (impl_->card)
     {
         const msimeui::RectF natural = impl_->card->GetBounds();
-        const float maxCardWidthDip = (std::max)(cardMinWidthDip_, maxW - kShadowPadLeft - kShadowPadRight);
+        const float maxCardWidthDip = decorated ? (std::max)(1.0f, maxW - framePad.left - framePad.right)
+            : (std::max)(cardMinWidthDip_, maxW - kShadowPadLeft - kShadowPadRight);
         const auto held =
             stickyCard_.Apply(input.preedit.marked, input.page->page_index, expanded_, {natural.width, natural.height},
                               {maxCardWidthDip, fitContent_ || fixedWidth, fixedHeight});

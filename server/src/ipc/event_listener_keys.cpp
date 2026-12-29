@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include <cstdint>
 #include <utility>
+#include "skin/interactive/animation_runtime.h"
 #include "ipc/key_behaviors.h"
 #include "engine/contracts/temporary_japanese_input.h"
 #include "config/ime_config.h"
@@ -292,6 +293,11 @@ static KeyOutcome ProcessImeKey(const FanyImeNamedpipeData &packet, const KeyOri
                                 typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
 {
     typing::KeyRequest request = typing::DecodeKeyPacket(packet);
+    if (request.sensitive_field || (request.key.modifiers & FanyImeIpc::kModifierUiLess))
+        InteractiveSkin::ResetKeys();
+    else if (packet.event_type == FanyImePipeEventType::KeyEvent &&
+             !(request.key.modifiers & (FanyImeIpc::kModifierControl | FanyImeIpc::kModifierAlt)))
+        InteractiveSkin::NoteKey(request.key.keycode);
     BeginKey(request, origin.client_id, origin.activation_epoch, session);
     typing::KeyProgress progress;
     typing::KeySnapshot snapshot = TakeKeySnapshot(session, request);

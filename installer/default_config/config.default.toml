@@ -258,6 +258,7 @@ s3_secret_key = ""
 # 外观
 #
 [appearance]
+interactive_skins = true
 # 主题模式，可选："dark", "light", "system"
 theme_mode = "system"
 # 设置窗口关闭后在后台驻留多久再退出，驻留期间重新打开无需冷启动
