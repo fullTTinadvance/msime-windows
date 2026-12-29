@@ -224,14 +224,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/ci/test-server.ps1 -ServerRoot server -StagingRoot "$env:RUNNER_TEMP/product-data" -BuildDir build-release
-      # uiAccess=true is ignored without a signature, so the manifest goes in before upload and
-      # the whole payload gets signed in the package job.
-      # Direct install: use the standard asInvoker manifest without elevated UI access.
-      # component=server uploads this directory as an installable artifact with no package job to
-      # sign it. Windows ignores uiAccess=true without a trusted signature, so the binary would
-      # install and then silently lose the privilege. component=all leaves it unsigned on purpose:
-      # Prepare-PackageFiles.ps1 copies these files into the payload and sign-dev-build.ps1 signs
-      # the copies, so signing here would only add a second signing pass over the same bytes.
+      # Standard desktop build. No UIAccess or root certificate installation required.
       - name: Sign the Server build for the standalone artifact
         if: ${{ (inputs.component || 'all') == 'server' }}
         shell: pwsh
@@ -366,7 +359,6 @@ jobs:
           path: |
             ${{ steps.asset.outputs.installer_path }}
             ${{ runner.temp }}/dev-build.cer
-            installer/import-dev-trust.ps1
           if-no-files-found: error
       # 免安装包与安装包共用同一次 Prepare-PackageFiles 产物，额外只花一次复制加压缩的工夫。
       # 它解决的问题是「只想看一眼设置窗口」：安装包要管理员权限、装 TSF、导入证书，看界面
@@ -403,9 +395,7 @@ jobs:
             "| Version | $env:TARGET_VERSION |"
             "| Installer SHA256 | ``$env:INSTALLER_SHA256`` |"
             ''
-            'To install: download the artifact, unzip, then in an **admin** PowerShell run'
-            '`import-dev-trust.ps1` and launch the installer. Re-run the trust import for every'
-            'new build; the certificate is minted per run and the script replaces the old one.'
+            'Launch the installer directly. This fork does not request UIAccess or require root trust.'
             ''
             "To just look at the settings window: download `dev-settings-portable` ($env:PORTABLE_SIZE MB),"
             'unzip anywhere and double-click `run-settings.cmd`. No admin rights, no certificate, no'
