@@ -5,6 +5,7 @@
 #include <utility>
 #include "skin/interactive/animation_runtime.h"
 #include "ipc/key_behaviors.h"
+#include "ipc/input_key_policy.h"
 #include "engine/contracts/temporary_japanese_input.h"
 #include "config/ime_config.h"
 #include "log/candidate_diag_log.h"
@@ -293,10 +294,10 @@ static KeyOutcome ProcessImeKey(const FanyImeNamedpipeData &packet, const KeyOri
                                 typing::TypingSession &session, FanyImeIpc::TopCommitHideLedger &top_commit_hides)
 {
     typing::KeyRequest request = typing::DecodeKeyPacket(packet);
-    if (request.sensitive_field || (request.key.modifiers & FanyImeIpc::kModifierUiLess))
+    if (request.sensitive_field || (packet.modifiers_down & FanyImePipeFlags::UiLess))
         InteractiveSkin::ResetKeys();
     else if (packet.event_type == FanyImePipeEventType::KeyEvent &&
-             !(request.key.modifiers & (FanyImeIpc::kModifierControl | FanyImeIpc::kModifierAlt)))
+             !(packet.modifiers_down & (FanyImeIpc::kModifierControl | FanyImeIpc::kModifierAlt)))
         InteractiveSkin::NoteKey(request.key.keycode);
     BeginKey(request, origin.client_id, origin.activation_epoch, session);
     typing::KeyProgress progress;
